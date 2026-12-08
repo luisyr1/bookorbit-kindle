@@ -1,0 +1,6 @@
+dist/
+backend/cacerts.pem
+*.log
+*.tmp
+.DS_Store
+__pycache__/

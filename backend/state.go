@@ -1,0 +1,280 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+type LocalBook struct {
+	BookID         int       `json:"bookId"`
+	FileID         int       `json:"fileId"`
+	Format         string    `json:"format"` // "epub" or "pdf"
+	Title          string    `json:"title"`
+	Authors        []string  `json:"authors"`
+	SeriesName     string    `json:"seriesName,omitempty"`
+	SeriesIndex    any       `json:"seriesIndex,omitempty"`
+	FilePath       string    `json:"filePath"`
+	SizeBytes      int64     `json:"sizeBytes"`
+	HasCover       bool      `json:"hasCover"`
+	DownloadedAt   time.Time `json:"downloadedAt"`
+	LastOpenedAt   time.Time `json:"lastOpenedAt,omitempty"`
+}
+
+type LocalProgress struct {
+	BookID       int     `json:"bookId"`
+	FileID       int     `json:"fileId"`
+	Format       string  `json:"format"`
+	Percentage   float64 `json:"percentage"`   // 0..100
+	CFI          string  `json:"cfi,omitempty"`
+	ChapterIndex int     `json:"chapterIndex"`
+	ChapterFrac  float64 `json:"chapterFrac"`  // 0..1 within chapter
+	Page         int     `json:"page"`         // 1-based for PDF
+	TotalPages   int     `json:"totalPages"`   // for PDF
+	UpdatedAt    string  `json:"updatedAt"`    // RFC3339 UTC
+	Dirty        bool    `json:"dirty"`        // needs push to server
+	LastSyncedAt string  `json:"lastSyncedAt,omitempty"`
+}
+
+type DownloadStatus struct {
+	BookID     int    `json:"bookId"`
+	FileID     int    `json:"fileId"`
+	Active     bool   `json:"active"`
+	Downloaded int64  `json:"downloaded"`
+	Total      int64  `json:"total"`
+	Percent    int    `json:"percent"`
+	Error      string `json:"error,omitempty"`
+}
+
+type StateFile struct {
+	Books    map[string]*LocalBook     `json:"books"`    // keyed by strconv(fileId)
+	Progress map[string]*LocalProgress `json:"progress"` // keyed by strconv(fileId)
+}
+
+type StateStore struct {
+	mu           sync.RWMutex
+	dataDir      string
+	booksDir     string
+	coversDir    string
+	cacheDir     string
+	statePath    string
+	libCachePath string
+	state        StateFile
+	downloads    map[int]*DownloadStatus
+}
+
+func NewStateStore(dataDir, cacheDir string) *StateStore {
+	booksDir := filepath.Join(dataDir, "books")
+	coversDir := filepath.Join(dataDir, "covers")
+	_ = os.MkdirAll(booksDir, 0755)
+	_ = os.MkdirAll(coversDir, 0755)
+	_ = os.MkdirAll(cacheDir, 0755)
+
+	st := &StateStore{
+		dataDir:      dataDir,
+		booksDir:     booksDir,
+		coversDir:    coversDir,
+		cacheDir:     cacheDir,
+		statePath:    filepath.Join(dataDir, "state.json"),
+		libCachePath: filepath.Join(dataDir, "library_cache.json"),
+		state: StateFile{
+			Books:    map[string]*LocalBook{},
+			Progress: map[string]*LocalProgress{},
+		},
+		downloads: map[int]*DownloadStatus{},
+	}
+	st.load()
+	return st
+}
+
+func (s *StateStore) load() {
+	b, err := os.ReadFile(s.statePath)
+	if err != nil {
+		return
+	}
+	var sf StateFile
+	if err := json.Unmarshal(b, &sf); err == nil {
+		if sf.Books == nil {
+			sf.Books = map[string]*LocalBook{}
+		}
+		if sf.Progress == nil {
+			sf.Progress = map[string]*LocalProgress{}
+		}
+		// Verify downloaded files still exist on disk
+		for k, bk := range sf.Books {
+			if _, err := os.Stat(bk.FilePath); err != nil {
+				delete(sf.Books, k)
+			}
+		}
+		s.state = sf
+	}
+}
+
+func (s *StateStore) saveLocked() error {
+	return atomicWriteJSON(s.statePath, s.state)
+}
+
+func keyFor(id int) string {
+	return fmt.Sprintf("%d", id)
+}
+
+func (s *StateStore) BookFilePath(bookID, fileID int, format string) string {
+	return filepath.Join(s.booksDir, fmt.Sprintf("%d_%d.%s", bookID, fileID, format))
+}
+
+func (s *StateStore) CoverFilePath(bookID int) string {
+	return filepath.Join(s.coversDir, fmt.Sprintf("%d.jpg", bookID))
+}
+
+func (s *StateStore) GetLocalBook(fileID int) (*LocalBook, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	b, ok := s.state.Books[keyFor(fileID)]
+	if !ok {
+		return nil, false
+	}
+	cp := *b
+	return &cp, true
+}
+
+func (s *StateStore) GetLocalBookByBookID(bookID int) (*LocalBook, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, b := range s.state.Books {
+		if b.BookID == bookID {
+			cp := *b
+			return &cp, true
+		}
+	}
+	return nil, false
+}
+
+func (s *StateStore) ListLocalBooks() []*LocalBook {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*LocalBook, 0, len(s.state.Books))
+	for _, b := range s.state.Books {
+		cp := *b
+		out = append(out, &cp)
+	}
+	return out
+}
+
+func (s *StateStore) PutLocalBook(b *LocalBook) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := *b
+	s.state.Books[keyFor(b.FileID)] = &cp
+	return s.saveLocked()
+}
+
+func (s *StateStore) TouchBookOpened(fileID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b, ok := s.state.Books[keyFor(fileID)]; ok {
+		b.LastOpenedAt = time.Now().UTC()
+		_ = s.saveLocked()
+	}
+}
+
+func (s *StateStore) DeleteLocalBook(fileID int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := keyFor(fileID)
+	if b, ok := s.state.Books[k]; ok {
+		_ = os.Remove(b.FilePath)
+		delete(s.state.Books, k)
+	}
+	// Clean cached PDF pages / extracted epub cache
+	_ = os.RemoveAll(filepath.Join(s.cacheDir, "pdf", k))
+	return s.saveLocked()
+}
+
+func (s *StateStore) GetProgress(fileID int) (*LocalProgress, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p, ok := s.state.Progress[keyFor(fileID)]
+	if !ok {
+		return nil, false
+	}
+	cp := *p
+	return &cp, true
+}
+
+func (s *StateStore) SaveProgress(p *LocalProgress) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := *p
+	if cp.UpdatedAt == "" {
+		cp.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	s.state.Progress[keyFor(p.FileID)] = &cp
+	return s.saveLocked()
+}
+
+func (s *StateStore) DirtyProgressList() []*LocalProgress {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []*LocalProgress
+	for _, p := range s.state.Progress {
+		if p.Dirty {
+			cp := *p
+			out = append(out, &cp)
+		}
+	}
+	return out
+}
+
+func (s *StateStore) MarkSynced(fileID int, syncedAt string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.state.Progress[keyFor(fileID)]; ok {
+		p.Dirty = false
+		p.LastSyncedAt = syncedAt
+		_ = s.saveLocked()
+	}
+}
+
+func (s *StateStore) SetDownloadStatus(st *DownloadStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := *st
+	s.downloads[st.FileID] = &cp
+}
+
+func (s *StateStore) GetDownloadStatus(fileID int) (*DownloadStatus, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	st, ok := s.downloads[fileID]
+	if !ok {
+		return nil, false
+	}
+	cp := *st
+	return &cp, true
+}
+
+func (s *StateStore) SaveLibraryCache(raw []byte) {
+	_ = os.MkdirAll(filepath.Dir(s.libCachePath), 0755)
+	tmp := s.libCachePath + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0644); err == nil {
+		_ = os.Rename(tmp, s.libCachePath)
+	}
+}
+
+func (s *StateStore) LoadLibraryCache() ([]byte, error) {
+	return os.ReadFile(s.libCachePath)
+}
+
+func (s *StateStore) ClearEphemeralCache() error {
+	entries, err := os.ReadDir(s.cacheDir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		_ = os.RemoveAll(filepath.Join(s.cacheDir, e.Name()))
+	}
+	return nil
+}

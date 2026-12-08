@@ -1,0 +1,1431 @@
+@font-face {
+  font-family: "Inter";
+  src: url("assets/inter.ttf") format("truetype");
+  font-weight: 400 700;
+}
+
+@font-face {
+  font-family: "Libre Baskerville";
+  src: url("assets/libre-baskerville.ttf") format("truetype");
+  font-weight: 400 700;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Native 300 PPI Kindle Oasis scale (1264 x 1540 usable px) - ZERO flexbox! */
+html, body {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  color: #000000;
+  font-family: "Inter", sans-serif;
+  font-size: 26px;
+  line-height: 1.35;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.clearfix:after {
+  content: "";
+  display: table;
+  clear: both;
+}
+
+/* ===== Toast ===== */
+.toast {
+  position: fixed;
+  bottom: 136px;
+  left: 50%;
+  -webkit-transform: translateX(-50%);
+  transform: translateX(-50%);
+  background: #000000;
+  color: #ffffff;
+  padding: 16px 32px;
+  border-radius: 999px;
+  font-size: 24px;
+  font-weight: 700;
+  z-index: 900;
+  max-width: 88%;
+  text-align: center;
+}
+
+/* ===== Fixed App Shell (Classic Table + Fixed Positioning — 100% Mesquite Safe) ===== */
+.shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 96px;
+  background: #ffffff;
+  border-bottom: 3px solid #000000;
+  padding: 0 28px;
+  display: table;
+  width: 100%;
+  z-index: 100;
+}
+
+.brand {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: left;
+}
+
+.brand-mark {
+  display: inline-block;
+  vertical-align: middle;
+  width: 34px;
+  height: 34px;
+  border: 4px solid #000000;
+  border-radius: 50%;
+  margin-right: 14px;
+  position: relative;
+}
+
+.brand-mark:after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #000000;
+  border-radius: 50%;
+  top: 8px;
+  left: 8px;
+}
+
+.brand-name {
+  display: inline-block;
+  vertical-align: middle;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pill-offline {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 14px;
+  padding: 4px 14px;
+  border: 2px solid #000000;
+  border-radius: 999px;
+  font-size: 18px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.topbar-actions {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.icon-btn {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  background: #ffffff;
+  border: 2.5px solid #000000;
+  border-radius: 16px;
+  width: 68px;
+  height: 68px;
+  margin-left: 14px;
+  text-align: center;
+  line-height: 64px;
+  cursor: pointer;
+}
+
+.icon-btn svg {
+  width: 34px;
+  height: 34px;
+  vertical-align: middle;
+  fill: none;
+  stroke: #000000;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.badge {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  background: #000000;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 700;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  line-height: 30px;
+  text-align: center;
+  padding: 0 7px;
+}
+
+/* Main Content Stage (Fixed between topbar and bottom nav!) */
+.content {
+  position: fixed;
+  top: 96px;
+  left: 0;
+  right: 0;
+  bottom: 116px;
+  padding: 20px 28px 12px 28px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.content.scrollable {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ===== Bottom Navigation Bar (BookOrbit Mobile Style) ===== */
+.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 116px;
+  width: 100%;
+  display: table;
+  table-layout: fixed;
+  border-top: 3px solid #000000;
+  background: #ffffff;
+  z-index: 100;
+}
+
+.nav-item {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: center;
+  width: 25%;
+  background: #ffffff;
+  border: none;
+  color: #4b5563;
+  font-family: "Inter", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 10px 4px;
+  position: relative;
+}
+
+.nav-item svg {
+  display: block;
+  margin: 0 auto 6px auto;
+  width: 38px;
+  height: 38px;
+  fill: none;
+  stroke: #4b5563;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-item span {
+  display: block;
+}
+
+.nav-item.active {
+  color: #000000;
+  font-weight: 700;
+  background: #f3f4f6;
+}
+
+.nav-item.active svg {
+  stroke: #000000;
+  stroke-width: 2.6;
+}
+
+.nav-item.active:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 6px;
+  background: #000000;
+}
+
+/* ===== Buttons & Inputs (Generous 300 PPI Touch Targets) ===== */
+.btn {
+  display: inline-block;
+  font-family: "Inter", sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  padding: 16px 28px;
+  border-radius: 999px;
+  border: 2.5px solid #000000;
+  cursor: pointer;
+  text-align: center;
+  background: #ffffff;
+  color: #000000;
+  vertical-align: middle;
+}
+
+.btn-primary {
+  background: #000000;
+  color: #ffffff;
+}
+
+.btn-outline {
+  background: #ffffff;
+  color: #000000;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: #000000;
+}
+
+.btn-sm {
+  font-size: 22px;
+  padding: 12px 22px;
+}
+
+.btn-lg {
+  font-size: 26px;
+  padding: 20px 34px;
+}
+
+.btn-block {
+  display: block;
+  width: 100%;
+}
+
+.btn:disabled {
+  opacity: 0.35;
+}
+
+.input {
+  width: 100%;
+  padding: 16px 20px;
+  font-size: 26px;
+  border: 2.5px solid #000000;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #000000;
+  font-family: "Inter", sans-serif;
+}
+
+.select {
+  padding: 12px 18px;
+  font-size: 22px;
+  font-weight: 700;
+  border: 2.5px solid #000000;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #000000;
+  vertical-align: middle;
+}
+
+/* ===== Section Headers ===== */
+.section-head {
+  display: table;
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.section-title {
+  display: table-cell;
+  vertical-align: middle;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 30px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.section-right {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+}
+
+.link-btn {
+  background: none;
+  border: 2px solid #000000;
+  border-radius: 999px;
+  font-family: "Inter", sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  color: #000000;
+  cursor: pointer;
+  padding: 8px 20px;
+}
+
+/* ===== Home Spotlight Card (BookOrbit Mobile Hero) ===== */
+.hero-card {
+  border: 3px solid #000000;
+  border-radius: 22px;
+  padding: 20px 24px;
+  margin-bottom: 20px;
+  background: #ffffff;
+}
+
+.hero-top-bar {
+  display: table;
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.hero-eyebrow {
+  display: table-cell;
+  vertical-align: middle;
+  font-size: 20px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #374151;
+}
+
+.hero-switcher {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mini-arrow {
+  display: inline-block;
+  vertical-align: middle;
+  width: 48px;
+  height: 48px;
+  border: 2.5px solid #000000;
+  border-radius: 50%;
+  background: #ffffff;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 42px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.hero-switch-idx {
+  display: inline-block;
+  vertical-align: middle;
+  font-size: 22px;
+  font-weight: 700;
+  margin: 0 14px;
+}
+
+.hero-main {
+  display: table;
+  width: 100%;
+}
+
+.hero-cover-cell {
+  display: table-cell;
+  vertical-align: top;
+  width: 174px;
+}
+
+.hero-cover {
+  width: 174px;
+  height: 256px;
+  border: 2.5px solid #000000;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f3f4f6;
+  position: relative;
+}
+
+.hero-cover img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+}
+
+.hero-body {
+  display: table-cell;
+  vertical-align: top;
+  padding-left: 26px;
+}
+
+.hero-title {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.22;
+  max-height: 2.5em;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.hero-author {
+  font-size: 24px;
+  color: #374151;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 18px;
+}
+
+.progress-row {
+  display: table;
+  width: 100%;
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.progress-row-left { display: table-cell; text-align: left; }
+.progress-row-right { display: table-cell; text-align: right; }
+
+.progress-bar {
+  width: 100%;
+  height: 12px;
+  background: #e5e7eb;
+  border: 1.5px solid #000000;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #000000;
+  width: 0%;
+}
+
+.hero-actions {
+  margin-top: 18px;
+}
+
+.hero-actions .btn {
+  margin-right: 14px;
+}
+
+/* ===== Quick Libraries Strip ===== */
+.lib-strip {
+  margin-bottom: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.lib-pill {
+  display: inline-block;
+  padding: 10px 22px;
+  margin: 0 10px 8px 0;
+  border: 2.5px solid #000000;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #000000;
+  font-size: 21px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lib-pill.active {
+  background: #000000;
+  color: #ffffff;
+}
+
+.stats-bar {
+  display: table;
+  width: 100%;
+  padding: 12px 20px;
+  border: 2px solid #9ca3af;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  font-size: 22px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.stats-bar span { display: table-cell; }
+.stats-bar span:last-child { text-align: right; }
+
+/* ===== Bulletproof 3-Column Cover Grid (Float-based — Zero Flex Bugs!) ===== */
+.grid-stage {
+  width: 100%;
+  overflow: hidden;
+}
+
+.book-grid {
+  margin: 0 -14px;
+  overflow: hidden;
+}
+
+.book-tile {
+  float: left;
+  width: 33.333%;
+  padding: 0 14px 18px 14px;
+  cursor: pointer;
+}
+
+.book-tile:nth-child(3n+1) {
+  clear: left;
+}
+
+.tile-cover-box {
+  position: relative;
+  width: 100%;
+  height: 395px;
+  border: 2.5px solid #000000;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f3f4f6;
+}
+
+.home-row-1 .tile-cover-box {
+  height: 510px;
+}
+
+.home-compact .tile-cover-box {
+  height: 440px;
+}
+
+.tile-cover-box img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+}
+
+.cover-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  padding: 58px 18px 24px 18px;
+  background: #f3f4f6;
+  color: #111111;
+  z-index: 1;
+}
+
+.cover-placeholder-title {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  max-height: 6em;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.cover-placeholder-author {
+  font-size: 20px;
+  color: #374151;
+}
+
+.tile-badge-fmt {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #000000;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
+  z-index: 3;
+}
+
+.tile-badge-dl {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: #000000;
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 16px;
+  font-weight: 700;
+  z-index: 3;
+}
+
+.tile-badge-read {
+  position: absolute;
+  bottom: 14px;
+  right: 10px;
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+  z-index: 3;
+}
+
+.tile-cover-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: #ffffff;
+  border-top: 2px solid #000000;
+  z-index: 3;
+}
+
+.tile-cover-progress-fill {
+  height: 100%;
+  background: #000000;
+}
+
+.tile-title {
+  margin-top: 10px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-author {
+  margin-top: 3px;
+  font-size: 19px;
+  color: #4b5563;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ===== Agile Compact List View (7 rows/page — Ultra Fast E-Ink!) ===== */
+.book-list {
+  width: 100%;
+}
+
+.book-row {
+  display: table;
+  width: 100%;
+  padding: 12px 6px;
+  border-bottom: 2px solid #e5e7eb;
+  cursor: pointer;
+}
+
+.row-thumb-cell {
+  display: table-cell;
+  vertical-align: middle;
+  width: 78px;
+}
+
+.row-thumb {
+  width: 72px;
+  height: 104px;
+  border: 2px solid #000000;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f3f4f6;
+  position: relative;
+}
+
+.row-thumb img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+}
+
+.row-info {
+  display: table-cell;
+  vertical-align: middle;
+  padding: 0 20px;
+  max-width: 1px; /* enables ellipsis inside table-cell */
+}
+
+.row-title {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 26px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-sub {
+  font-size: 21px;
+  color: #4b5563;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 6px;
+}
+
+.row-right {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+  white-space: nowrap;
+  width: 150px;
+}
+
+.row-pill {
+  display: inline-block;
+  font-size: 18px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border: 2px solid #000000;
+  border-radius: 8px;
+  text-transform: uppercase;
+}
+
+.row-pill-dl {
+  background: #000000;
+  color: #ffffff;
+  margin-left: 6px;
+}
+
+.row-pct {
+  font-size: 21px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+/* ===== Library Toolbar & Fixed Pager ===== */
+.toolbar {
+  margin-bottom: 14px;
+}
+
+.search-row {
+  display: table;
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.search-input-cell {
+  display: table-cell;
+  vertical-align: middle;
+  padding-right: 12px;
+}
+
+.search-btn-cell {
+  display: table-cell;
+  vertical-align: middle;
+  width: 160px;
+}
+
+.filter-row {
+  display: table;
+  width: 100%;
+}
+
+.chip-group {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: left;
+}
+
+.sort-cell {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+}
+
+.chip {
+  display: inline-block;
+  padding: 10px 20px;
+  margin-right: 10px;
+  border: 2.5px solid #000000;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #000000;
+  font-size: 21px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chip.active {
+  background: #000000;
+  color: #ffffff;
+}
+
+/* Fixed snappy pager bar right above Bottom Nav */
+.pager {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 116px;
+  height: 86px;
+  width: 100%;
+  display: table;
+  padding: 0 28px;
+  background: #ffffff;
+  border-top: 2px solid #d1d5db;
+  z-index: 90;
+}
+
+.pager-left { display: table-cell; vertical-align: middle; text-align: left; width: 220px; }
+.pager-center { display: table-cell; vertical-align: middle; text-align: center; font-size: 23px; font-weight: 700; }
+.pager-right { display: table-cell; vertical-align: middle; text-align: right; width: 220px; }
+
+/* ===== Collections List ===== */
+.list-card {
+  display: table;
+  width: 100%;
+  padding: 20px 24px;
+  border: 2.5px solid #000000;
+  border-radius: 16px;
+  margin-bottom: 14px;
+  cursor: pointer;
+}
+
+.list-card-body { display: table-cell; vertical-align: middle; }
+.list-card-title { font-size: 28px; font-weight: 700; }
+.list-card-sub { font-size: 21px; color: #4b5563; margin-top: 4px; }
+.list-card-count-cell { display: table-cell; vertical-align: middle; text-align: right; width: 110px; }
+.list-card-count {
+  display: inline-block;
+  font-size: 23px;
+  font-weight: 700;
+  padding: 6px 18px;
+  border: 2.5px solid #000000;
+  border-radius: 999px;
+}
+
+/* ===== Empty & Loading ===== */
+.state-box {
+  text-align: center;
+  padding: 56px 32px;
+  border: 2.5px dashed #9ca3af;
+  border-radius: 20px;
+  margin-top: 20px;
+}
+
+.state-box h3 {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 32px;
+  margin-bottom: 12px;
+}
+
+.state-box p {
+  color: #4b5563;
+  font-size: 24px;
+  margin-bottom: 24px;
+}
+
+/* ===== Settings / Auth ===== */
+.settings-card {
+  border: 2.5px solid #000000;
+  border-radius: 20px;
+  padding: 24px;
+  margin-bottom: 22px;
+}
+
+.settings-card h2 {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 30px;
+  margin-bottom: 16px;
+}
+
+.field {
+  margin-bottom: 18px;
+}
+
+.field label {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.auth-tabs {
+  display: table;
+  width: 100%;
+  margin-bottom: 18px;
+}
+
+.auth-tab-cell {
+  display: table-cell;
+  width: 50%;
+  padding-right: 10px;
+}
+.auth-tab-cell:last-child { padding-right: 0; padding-left: 10px; }
+
+.status-line {
+  padding: 16px 20px;
+  border: 2.5px solid #000000;
+  border-radius: 14px;
+  font-size: 23px;
+  font-weight: 600;
+  margin-bottom: 20px;
+  background: #f9fafb;
+}
+
+.btn-row .btn {
+  margin-right: 14px;
+  margin-bottom: 14px;
+}
+
+/* ===== Book Detail Bottom Sheet ===== */
+.modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 500;
+}
+
+.modal-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.modal-sheet {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 0;
+  max-height: 85%;
+  overflow-y: auto;
+  background: #ffffff;
+  border-top: 4px solid #000000;
+  border-left: 3px solid #000000;
+  border-right: 3px solid #000000;
+  border-radius: 28px 28px 0 0;
+  padding: 20px 30px 34px 30px;
+  z-index: 501;
+}
+
+.sheet-handle {
+  width: 84px;
+  height: 8px;
+  background: #9ca3af;
+  border-radius: 999px;
+  margin: 0 auto 22px auto;
+}
+
+.detail-top {
+  display: table;
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+.detail-cover-cell {
+  display: table-cell;
+  vertical-align: top;
+  width: 200px;
+}
+
+.detail-cover-wrap {
+  width: 200px;
+  height: 296px;
+  border: 2.5px solid #000000;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #f3f4f6;
+  position: relative;
+}
+
+.detail-cover-wrap img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+}
+
+.detail-info {
+  display: table-cell;
+  vertical-align: top;
+  padding-left: 26px;
+}
+
+.detail-series {
+  font-size: 20px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #374151;
+  margin-bottom: 6px;
+}
+
+.detail-title {
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 34px;
+  line-height: 1.22;
+  margin-bottom: 8px;
+}
+
+.detail-author {
+  font-size: 25px;
+  color: #374151;
+  margin-bottom: 12px;
+}
+
+.detail-meta {
+  font-size: 22px;
+  font-weight: 700;
+  color: #111111;
+  margin-bottom: 14px;
+}
+
+.progress-label {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.detail-desc {
+  font-size: 24px;
+  line-height: 1.48;
+  color: #1f2937;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 20px;
+  padding-top: 16px;
+  border-top: 2px solid #e5e7eb;
+}
+
+.dl-box { margin-bottom: 20px; }
+.dl-text { font-size: 22px; font-weight: 700; margin-top: 8px; }
+
+.detail-sub-actions {
+  display: table;
+  width: 100%;
+  margin-top: 16px;
+}
+.detail-sub-left { display: table-cell; text-align: left; }
+.detail-sub-right { display: table-cell; text-align: right; }
+
+/* ===== Reader Shell (EPUB & PDF — 300 PPI Native) ===== */
+.reader-shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  z-index: 600;
+  overflow: hidden;
+}
+
+.epub-viewport {
+  position: absolute;
+  top: 40px;
+  left: 56px;
+  right: 56px;
+  bottom: 58px;
+  overflow: hidden;
+}
+
+.epub-columns {
+  height: 100%;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 40px;
+  line-height: 1.58;
+  color: #000000;
+  background: #ffffff;
+  text-align: justify;
+  word-wrap: break-word;
+}
+
+.epub-columns.font-sans {
+  font-family: "Inter", sans-serif;
+}
+
+.epub-columns p {
+  margin-bottom: 0.65em;
+  text-indent: 1.2em;
+}
+
+.epub-columns h1, .epub-columns h2, .epub-columns h3 {
+  font-family: "Libre Baskerville", Georgia, serif;
+  text-align: left;
+  line-height: 1.25;
+  margin: 0.8em 0 0.5em 0;
+  text-indent: 0;
+  page-break-after: avoid;
+}
+
+.epub-columns img, .epub-columns svg {
+  max-width: 100% !important;
+  max-height: 85% !important;
+  height: auto !important;
+  display: block;
+  margin: 0.6em auto;
+}
+
+.epub-columns a {
+  color: #000000;
+  text-decoration: underline;
+}
+
+.tap-zone {
+  position: absolute;
+  top: 0;
+  bottom: 58px;
+  z-index: 610;
+}
+
+.tap-left { left: 0; width: 26%; }
+.tap-center { left: 26%; width: 22%; }
+.tap-right { left: 48%; right: 0; }
+
+.reader-footer {
+  position: absolute;
+  left: 36px;
+  right: 36px;
+  bottom: 0;
+  height: 54px;
+  display: table;
+  width: calc(100% - 72px);
+  font-size: 20px;
+  color: #374151;
+  border-top: 2px solid #e5e7eb;
+  background: #ffffff;
+  z-index: 615;
+}
+
+.footer-left {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: left;
+  max-width: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.footer-right {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+  font-weight: 700;
+  white-space: nowrap;
+  width: 340px;
+}
+
+.reader-hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  display: table;
+  background: #ffffff;
+  border-bottom: 3px solid #000000;
+  padding: 16px 24px;
+  z-index: 640;
+}
+
+.hud-left-cell { display: table-cell; vertical-align: middle; width: 170px; }
+.hud-title {
+  display: table-cell;
+  vertical-align: middle;
+  font-family: "Libre Baskerville", Georgia, serif;
+  font-size: 26px;
+  font-weight: 700;
+  text-align: center;
+  max-width: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 14px;
+}
+.hud-actions { display: table-cell; vertical-align: middle; text-align: right; white-space: nowrap; width: 340px; }
+.hud-actions .btn { margin-left: 10px; }
+
+.reader-hud-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  border-top: 3px solid #000000;
+  padding: 20px 28px 26px 28px;
+  z-index: 640;
+}
+
+.hud-row {
+  display: table;
+  width: 100%;
+  margin-bottom: 16px;
+}
+.hud-row-cell { display: table-cell; vertical-align: middle; }
+.hud-row-center { display: table-cell; vertical-align: middle; text-align: center; }
+.hud-row-right { display: table-cell; vertical-align: middle; text-align: right; }
+
+.hud-pos-label { font-size: 24px; font-weight: 700; }
+
+.reader-panel {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 28px;
+  background: #ffffff;
+  border: 3.5px solid #000000;
+  border-radius: 22px;
+  padding: 26px;
+  z-index: 660;
+}
+
+.panel-header {
+  display: table;
+  width: 100%;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 2px solid #d1d5db;
+  font-size: 28px;
+}
+.panel-header strong { display: table-cell; vertical-align: middle; }
+.panel-header-btn { display: table-cell; vertical-align: middle; text-align: right; }
+
+.panel-row {
+  display: table;
+  width: 100%;
+  margin-bottom: 20px;
+  font-size: 25px;
+  font-weight: 700;
+}
+.panel-row > span { display: table-cell; vertical-align: middle; }
+
+.seg-group {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.seg-btn {
+  display: inline-block;
+  padding: 12px 22px;
+  border: 2.5px solid #000000;
+  background: #ffffff;
+  color: #000000;
+  font-size: 23px;
+  font-weight: 700;
+  margin-left: 10px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.seg-btn.active {
+  background: #000000;
+  color: #ffffff;
+}
+
+.seg-val {
+  display: inline-block;
+  min-width: 56px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 700;
+  margin-left: 10px;
+}
+
+.reader-drawer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  z-index: 670;
+  padding: 26px 32px;
+  overflow-y: auto;
+}
+
+.toc-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #ffffff;
+  border: none;
+  border-bottom: 2px solid #e5e7eb;
+  padding: 22px 12px;
+  font-size: 27px;
+  color: #000000;
+  cursor: pointer;
+}
+
+.toc-item.lvl-1 { padding-left: 42px; font-size: 25px; }
+.toc-item.lvl-2 { padding-left: 72px; font-size: 23px; }
+
+/* ===== PDF Stage ===== */
+.pdf-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 54px;
+  background: #ffffff;
+  text-align: center;
+  overflow: hidden;
+}
+
+.pdf-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.pdf-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  -webkit-transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%);
+  padding: 18px 32px;
+  border: 3px solid #000000;
+  background: #ffffff;
+  border-radius: 16px;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.input-page {
+  width: 110px;
+  padding: 12px;
+  border: 2.5px solid #000000;
+  border-radius: 12px;
+  font-size: 24px;
+  text-align: center;
+  margin-right: 10px;
+  vertical-align: middle;
+}
+
+#pdf-page-total {
+  font-size: 24px;
+  font-weight: 700;
+  margin-right: 14px;
+  vertical-align: middle;
+}

@@ -1,0 +1,129 @@
+package main
+
+import (
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:4242", "HTTP listen address")
+	dataDir := flag.String("data", "/mnt/us/bookorbit", "Persistent data directory")
+	cacheDir := flag.String("cache", "/tmp/bookorbit_cache", "Ephemeral cache directory")
+	mupdfDir := flag.String("mupdf", "/var/local/bookorbit/mupdf", "Isolated mutool bundle directory")
+	uiDir := flag.String("ui", "", "Optional UI directory to serve at / for desktop testing")
+	flag.Parse()
+
+	_ = os.MkdirAll(*dataDir, 0755)
+	_ = os.MkdirAll(*cacheDir, 0755)
+
+	cfg := NewConfigStore(*dataDir)
+	state := NewStateStore(*dataDir, *cacheDir)
+	client := NewBookOrbitClient(cfg)
+	epub := NewEpubManager()
+	pdf := NewPdfManager(*cacheDir, *mupdfDir)
+
+	srv := &Server{
+		cfg:    cfg,
+		state:  state,
+		client: client,
+		epub:   epub,
+		pdf:    pdf,
+		uiDir:  *uiDir,
+	}
+
+	// Best-effort sync flush on startup if offline writes exist
+	go srv.flushDirtyProgress()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/health", srv.handleHealth)
+	mux.HandleFunc("/api/config", srv.handleConfig)
+	mux.HandleFunc("/api/login", srv.handleLogin)
+	mux.HandleFunc("/api/logout", srv.handleLogout)
+	mux.HandleFunc("/api/reader-prefs", srv.handleReaderPrefs)
+	mux.HandleFunc("/api/home", srv.handleHome)
+	mux.HandleFunc("/api/libraries", srv.handleLibraries)
+	mux.HandleFunc("/api/library", srv.handleLibrary)
+	mux.HandleFunc("/api/collections", srv.handleCollections)
+	mux.HandleFunc("/api/downloads", srv.handleDownloads)
+	mux.HandleFunc("/api/download", srv.handleDownloadStart)
+	mux.HandleFunc("/api/sync/progress", srv.handleSaveProgress)
+	mux.HandleFunc("/api/sync/flush", srv.handleSyncFlush)
+	mux.HandleFunc("/api/cache/clear", srv.handleClearCache)
+	mux.HandleFunc("/api/system/exit", srv.handleSystemExit)
+
+	mux.HandleFunc("/api/book/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/book/"), "/")
+		parts := strings.Split(rest, "/")
+		id, err := strconv.Atoi(parts[0])
+		if err != nil || id <= 0 {
+			writeErr(w, 400, "bookId inválido")
+			return
+		}
+		if len(parts) == 2 && parts[1] == "status" {
+			srv.handleSetBookStatus(w, r, id)
+			return
+		}
+		srv.handleBookDetail(w, r, id)
+	})
+
+	mux.HandleFunc("/api/cover/", func(w http.ResponseWriter, r *http.Request) {
+		idStr := strings.TrimPrefix(r.URL.Path, "/api/cover/")
+		id, err := strconv.Atoi(strings.Trim(idStr, "/"))
+		if err != nil || id <= 0 {
+			http.NotFound(w, r)
+			return
+		}
+		srv.handleCover(w, r, id)
+	})
+
+	mux.HandleFunc("/api/download/", func(w http.ResponseWriter, r *http.Request) {
+		// /api/download/{fileId}/status
+		rest := strings.TrimPrefix(r.URL.Path, "/api/download/")
+		parts := strings.Split(rest, "/")
+		id, err := strconv.Atoi(parts[0])
+		if err != nil || id <= 0 {
+			writeErr(w, 400, "fileId inválido")
+			return
+		}
+		srv.handleDownloadStatus(w, r, id)
+	})
+
+	mux.HandleFunc("/api/sync/book/", func(w http.ResponseWriter, r *http.Request) {
+		idStr := strings.TrimPrefix(r.URL.Path, "/api/sync/book/")
+		id, err := strconv.Atoi(strings.Trim(idStr, "/"))
+		if err != nil || id <= 0 {
+			writeErr(w, 400, "fileId inválido")
+			return
+		}
+		srv.handleSyncBook(w, r, id)
+	})
+
+	mux.HandleFunc("/api/local/", srv.handleLocalBookRoutes)
+
+	if *uiDir != "" {
+		mux.Handle("/", http.FileServer(http.Dir(*uiDir)))
+	}
+
+	handler := withCORS(mux)
+	log.Printf("bookorbitd listening on %s (data=%s, cache=%s)", *addr, *dataDir, *cacheDir)
+	if err := http.ListenAndServe(*addr, handler); err != nil {
+		log.Fatalf("server error: %v", err)
+	}
+}
+
+func withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Api-Key")
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(204)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
