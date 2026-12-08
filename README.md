@@ -48,42 +48,19 @@ Designed as a clean, cover-first alternative to KOReader — inspired by BookOrb
 
 ## Installation
 
-### 1. Clone and Build
+### Option 1: Prebuilt Binary (Recommended — No Build Needed)
 
-```bash
-git clone https://github.com/luisyr1/bookorbit-kindle.git
-cd bookorbit-kindle
-./build.sh
-```
-
-`build.sh` automatically:
-1. Cross-compiles `bookorbitd` as a static ARMv7 Go binary (with up-to-date embedded CA certificates).
-2. Extracts a self-contained ARMv7 `mutool` (MuPDF + musl) bundle for PDF rendering.
-3. Packages the Mesquite UI and generates the Kindle library launcher scriptlet `dist/BookOrbit.sh`.
-
-### 2. Install to Your Kindle (USB)
-
-Connect your Kindle to your computer via USB, then run:
-
-```bash
-./kindle/install_to_kindle.sh /path/to/Kindle
-```
-
-*(On Linux and macOS, you can also omit the path — the script auto-detects `/run/media/$USER/Kindle`, `/media/$USER/Kindle`, and `/Volumes/Kindle`.)*
-
-This copies:
-- `documents/BookOrbit.sh` — app icon/launcher in your Kindle library
-- `bookorbit/bin/` — `bookorbitd` + isolated `mupdf` bundle
-- `bookorbit/ui/` — Mesquite e-ink UI
-- `bookorbit/config.json` — default config (never overwritten on updates!)
-
-### 3. Configure & Launch
-
-1. Safely eject your Kindle and disconnect USB.
-2. Tap **BookOrbit** in your Kindle library.
-3. On first launch, enter your **BookOrbit server URL** (e.g. `https://bookorbit.example.com`) and sign in with either:
+1. Download **`bookorbit-kindle-v1.0.0-armhf.zip`** from the [Releases page](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
+2. Connect your Kindle to your computer via USB.
+3. Extract the ZIP **directly into the root folder of your Kindle** so that:
+   - `documents/BookOrbit.sh` goes inside your Kindle's existing `documents/` folder
+   - `bookorbit/` is created at the root of your Kindle storage
+4. Safely eject your Kindle and tap **BookOrbit** in your Kindle library.
+5. On first launch, enter your **BookOrbit server URL** (e.g. `https://bookorbit.example.com`) and sign in with either:
    - **Username & Password**, or
    - **API Key (`bok_...`)** generated from BookOrbit *Settings → API Keys*.
+
+> **Upgrading:** Simply extract a newer release ZIP over the root of your Kindle and overwrite files — your `bookorbit/config.json`, downloaded books, and reading progress are never overwritten.
 
 *(Tip: You can also pre-fill `/mnt/us/bookorbit/config.json` over USB before ejecting to avoid typing long URLs or API keys on the Kindle keyboard.)*
 
@@ -95,20 +72,27 @@ This copies:
 }
 ```
 
+### Option 2: Build from Source
+
+```bash
+git clone https://github.com/luisyr1/bookorbit-kindle.git
+cd bookorbit-kindle
+./build.sh
+./kindle/install_to_kindle.sh /path/to/Kindle
+```
+
+`build.sh` automatically cross-compiles `bookorbitd` as a static ARMv7 Go binary (with embedded CA certs), extracts an isolated ARMv7 `mutool` bundle for PDF rendering, packages the Mesquite UI, and generates `dist/BookOrbit.sh`. *(On Linux and macOS, you can omit `/path/to/Kindle` — `install_to_kindle.sh` auto-detects common mount points.)*
+
 ---
 
 ## Guía rápida en español
 
 1. Necesitas un **Kindle con jailbreak** en firmware **5.16.3 o superior (`armhf`)** con soporte de *scriptlets* y Mesquite (por ejemplo AdBreak / WinterBreak + Hotfix).
-2. Clona el repositorio y compila con Podman o Docker:
-   ```bash
-   ./build.sh
-   ```
-3. Conecta el Kindle por USB e instala:
-   ```bash
-   ./kindle/install_to_kindle.sh
-   ```
+2. Descarga **`bookorbit-kindle-v1.0.0-armhf.zip`** desde [Releases](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
+3. Conecta tu Kindle por USB y **descomprime el ZIP directamente en la raíz del Kindle** (para que queden `documents/BookOrbit.sh` y la carpeta `bookorbit/` en la raíz).
 4. Expulsa el Kindle de forma segura y abre **BookOrbit** directamente desde tu biblioteca. En el primer arranque introduce la URL de tu servidor BookOrbit e inicia sesión con tu usuario/contraseña o con una API Key (`bok_...`).
+
+*(Para actualizar en el futuro, basta con volver a descomprimir el nuevo ZIP encima: tu `config.json`, libros descargados y progreso no se sobrescriben).*
 
 ---
 
