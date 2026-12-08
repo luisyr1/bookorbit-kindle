@@ -14,12 +14,13 @@ import (
 )
 
 type Server struct {
-	cfg    *ConfigStore
-	state  *StateStore
-	client *BookOrbitClient
-	epub   *EpubManager
-	pdf    *PdfManager
-	uiDir  string
+	cfg        *ConfigStore
+	state      *StateStore
+	client     *BookOrbitClient
+	epub       *EpubManager
+	pdf        *PdfManager
+	lockscreen *LockscreenManager
+	uiDir      string
 }
 
 type EnrichedBook struct {
@@ -165,6 +166,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"hasApiKey":   cfg.APIKey != "",
 			"hasToken":    cfg.AccessToken != "",
 			"reader":      cfg.Reader,
+			"lockscreen":  s.lockscreen.Status(),
 		})
 		return
 	}
@@ -814,6 +816,11 @@ func (s *Server) handleSyncBook(w http.ResponseWriter, r *http.Request, fileID i
 		return
 	}
 	s.state.TouchBookOpened(fileID)
+	if s.cfg.Get().LockscreenCover && lb.HasCover {
+		go func(bid int, title string) {
+			_ = s.lockscreen.FetchAndSaveCover(bid, title)
+		}(lb.BookID, lb.Title)
+	}
 
 	local, hasLocal := s.state.GetProgress(fileID)
 	remote, err := s.client.GetReadingProgress(fileID)
@@ -1156,6 +1163,50 @@ func (s *Server) handleClearCache(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.state.ClearEphemeralCache()
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) handleLockscreen(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "GET" {
+		writeJSON(w, 200, s.lockscreen.Status())
+		return
+	}
+	if r.Method != "POST" {
+		writeErr(w, 405, "method not allowed")
+		return
+	}
+	var req struct {
+		Enabled *bool  `json:"enabled"`
+		BookID  int    `json:"bookId"`
+		Title   string `json:"title"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, 400, "JSON inválido")
+		return
+	}
+	if req.Enabled != nil {
+		cfg := s.cfg.Get()
+		cfg.LockscreenCover = *req.Enabled
+		_ = s.cfg.Save(cfg)
+		if *req.Enabled {
+			_ = s.lockscreen.Enable()
+		} else {
+			s.lockscreen.Disable()
+		}
+	}
+	if req.BookID > 0 {
+		if err := s.lockscreen.FetchAndSaveCover(req.BookID, req.Title); err != nil {
+			writeErr(w, 502, err.Error())
+			return
+		}
+		// Automatically enable lockscreen mode if user explicitly picked a cover
+		cfg := s.cfg.Get()
+		if !cfg.LockscreenCover {
+			cfg.LockscreenCover = true
+			_ = s.cfg.Save(cfg)
+			_ = s.lockscreen.Enable()
+		}
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "lockscreen": s.lockscreen.Status()})
 }
 
 func (s *Server) handleSystemExit(w http.ResponseWriter, r *http.Request) {

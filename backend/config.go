@@ -21,14 +21,16 @@ type ReaderPrefs struct {
 }
 
 type Config struct {
-	ServerURL    string      `json:"serverUrl"`
-	AuthMode     string      `json:"authMode"` // "apikey" or "password"
-	APIKey       string      `json:"apiKey"`
-	Username     string      `json:"username"`
-	AccessToken  string      `json:"accessToken"`
-	RefreshToken string      `json:"refreshToken"`
-	DeviceLabel  string      `json:"deviceLabel"`
-	Reader       ReaderPrefs `json:"reader"`
+	ServerURL       string      `json:"serverUrl"`
+	AuthMode        string      `json:"authMode"` // "apikey" or "password"
+	APIKey          string      `json:"apiKey"`
+	Username        string      `json:"username"`
+	AccessToken     string      `json:"accessToken"`
+	RefreshToken    string      `json:"refreshToken"`
+	DeviceLabel     string      `json:"deviceLabel"`
+	LockscreenCover bool        `json:"lockscreenCover"`
+	LockscreenBook  string      `json:"lockscreenBook,omitempty"`
+	Reader          ReaderPrefs `json:"reader"`
 }
 
 func defaultConfig() Config {

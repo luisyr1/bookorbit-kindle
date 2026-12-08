@@ -881,6 +881,20 @@
         "</div>" +
 
         '<div class="settings-card">' +
+        "<h2>Portada en pantalla de bloqueo</h2>" +
+        '<div class="status-line" id="lock-status">' +
+          ((cfg.lockscreen && cfg.lockscreen.enabled)
+            ? ("✓ Activada" + (cfg.lockscreen.currentBook ? " · Portada actual: " + esc(cfg.lockscreen.currentBook) : " · Se actualizará al abrir un libro"))
+            : "Desactivada (el Kindle usa su salvapantallas normal)") +
+        "</div>" +
+        '<div class="btn-row">' +
+        '<button id="btn-cfg-lock-toggle" class="btn ' + ((cfg.lockscreen && cfg.lockscreen.enabled) ? "btn-primary" : "btn-outline") + ' btn-sm">' +
+          ((cfg.lockscreen && cfg.lockscreen.enabled) ? "Desactivar portada de bloqueo" : "Activar portada de bloqueo") +
+        "</button>" +
+        "</div>" +
+        "</div>" +
+
+        '<div class="settings-card">' +
         "<h2>Sincronización y sistema</h2>" +
         '<div class="btn-row">' +
         '<button id="btn-cfg-sync" class="btn btn-outline btn-sm">Sincronizar avances</button>' +
@@ -944,6 +958,17 @@
         });
       };
 
+      $("btn-cfg-lock-toggle").onclick = function () {
+        var next = !(cfg.lockscreen && cfg.lockscreen.enabled);
+        apiReq("POST", "/api/lockscreen", { enabled: next }, function (lerr) {
+          if (lerr) {
+            showToast("Error: " + lerr);
+            return;
+          }
+          showToast(next ? "Portada de bloqueo activada ✓" : "Portada de bloqueo desactivada");
+          renderSettingsView();
+        });
+      };
       $("btn-cfg-sync").onclick = function () { flushPendingSync(true); };
       $("btn-cfg-cache").onclick = function () {
         apiReq("POST", "/api/cache/clear", {}, function () {
@@ -990,9 +1015,32 @@
 
     var primaryBtn = $("detail-primary-btn");
     var readBtn = $("detail-read-btn");
+    var lockBtn = $("detail-lock-btn");
     var deleteBtn = $("detail-delete-btn");
     primaryBtn.disabled = false;
     readBtn.disabled = false;
+    lockBtn.disabled = false;
+
+    if (book.hasCover) {
+      lockBtn.className = "btn btn-outline btn-sm";
+      lockBtn.textContent = "Portada bloqueo";
+      lockBtn.onclick = function () {
+        lockBtn.disabled = true;
+        lockBtn.textContent = "Guardando...";
+        apiReq("POST", "/api/lockscreen", { bookId: appState.detailBook.id, title: appState.detailBook.title || "" }, function (err) {
+          lockBtn.disabled = false;
+          if (err) {
+            lockBtn.textContent = "Portada bloqueo";
+            showToast("Error: " + err, 3000);
+            return;
+          }
+          lockBtn.textContent = "✓ Portada fijada";
+          showToast("Portada fijada en pantalla de bloqueo ✓");
+        });
+      };
+    } else {
+      lockBtn.className = "btn btn-outline btn-sm hidden";
+    }
 
     var isRead = book.readStatus === "read";
     readBtn.textContent = isRead ? "✓ Leído (desmarcar)" : "✓ Marcar leído";

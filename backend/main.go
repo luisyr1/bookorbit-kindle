@@ -5,8 +5,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 func main() {
@@ -14,6 +16,7 @@ func main() {
 	dataDir := flag.String("data", "/mnt/us/bookorbit", "Persistent data directory")
 	cacheDir := flag.String("cache", "/tmp/bookorbit_cache", "Ephemeral cache directory")
 	mupdfDir := flag.String("mupdf", "/var/local/bookorbit/mupdf", "Isolated mutool bundle directory")
+	fbinkPath := flag.String("fbink", "/var/local/bookorbit/fbink", "Path to fbink binary for lockscreen covers")
 	uiDir := flag.String("ui", "", "Optional UI directory to serve at / for desktop testing")
 	flag.Parse()
 
@@ -25,18 +28,30 @@ func main() {
 	client := NewBookOrbitClient(cfg)
 	epub := NewEpubManager()
 	pdf := NewPdfManager(*cacheDir, *mupdfDir)
+	lockscreen := NewLockscreenManager(cfg, client, *dataDir, *fbinkPath)
 
 	srv := &Server{
-		cfg:    cfg,
-		state:  state,
-		client: client,
-		epub:   epub,
-		pdf:    pdf,
-		uiDir:  *uiDir,
+		cfg:        cfg,
+		state:      state,
+		client:     client,
+		epub:       epub,
+		pdf:        pdf,
+		lockscreen: lockscreen,
+		uiDir:      *uiDir,
 	}
 
-	// Best-effort sync flush on startup if offline writes exist
+	// Best-effort sync flush & lockscreen watcher on startup
 	go srv.flushDirtyProgress()
+	lockscreen.StartIfEnabled()
+
+	// Restore stock Kindle Blanket screensaver on graceful shutdown
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		lockscreen.Disable()
+		os.Exit(0)
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", srv.handleHealth)
@@ -53,6 +68,7 @@ func main() {
 	mux.HandleFunc("/api/sync/progress", srv.handleSaveProgress)
 	mux.HandleFunc("/api/sync/flush", srv.handleSyncFlush)
 	mux.HandleFunc("/api/cache/clear", srv.handleClearCache)
+	mux.HandleFunc("/api/lockscreen", srv.handleLockscreen)
 	mux.HandleFunc("/api/system/exit", srv.handleSystemExit)
 
 	mux.HandleFunc("/api/book/", func(w http.ResponseWriter, r *http.Request) {

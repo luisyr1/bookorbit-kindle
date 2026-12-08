@@ -46,6 +46,29 @@ if [ ! -f "$DIST_DIR/bookorbit/bin/mupdf/mutool" ]; then
     '
 fi
 
+echo "==> 2b. Building static ARMv7 fbink (for Kindle lockscreen book covers)..."
+if [ ! -f "$DIST_DIR/bookorbit/bin/fbink" ]; then
+  FBINK_TMP="$(mktemp -d)"
+  git clone --depth 1 https://github.com/NiLuJe/FBInk.git "$FBINK_TMP" >/dev/null 2>&1
+  git -C "$FBINK_TMP" submodule update --init --depth 1 font8x8 stb cutef8 qimagescale >/dev/null 2>&1
+  "$CONTAINER_CMD" run --rm \
+    -v "$FBINK_TMP:/src:Z" \
+    -v "$DIST_DIR/bookorbit/bin:/out:Z" \
+    docker.io/library/debian:bookworm-slim \
+    sh -c '
+      set -e
+      apt-get update -qq && apt-get install -y -qq gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libi2c-dev >/dev/null
+      cd /src
+      arm-linux-gnueabihf-gcc -O2 -static -std=gnu11 \
+        -DFBINK_FOR_KINDLE -DFBINK_MINIMAL -DFBINK_WITH_DRAW -DFBINK_WITH_BITMAP -DFBINK_WITH_IMAGE \
+        -DFBINK_VERSION=\"1.25.0\" \
+        fbink.c fbink_cmd.c cutef8/utf8.c cutef8/dfa.c qimagescale/qimagescale.c \
+        -lm -o /out/fbink
+      arm-linux-gnueabihf-strip /out/fbink
+    '
+  rm -rf "$FBINK_TMP"
+fi
+
 echo "==> 3. Copying UI files..."
 rm -rf "$DIST_DIR/bookorbit/ui"
 cp -r "$ROOT_DIR/ui" "$DIST_DIR/bookorbit/ui"

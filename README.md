@@ -26,6 +26,7 @@ Designed as a clean, cover-first alternative to KOReader — inspired by BookOrb
   - Toggle between a **3-column Cover Grid** and an **Agile List View** for fast navigation through huge libraries.
   - **Continue Reading / Quick Resume:** Hero card on Home with multi-book switcher (`‹ 1/N ›`) plus a **Resume** button in the top bar while browsing.
   - **Mark as Read / Unread** directly from Home or the book detail sheet without opening the book.
+  - **Kindle Lockscreen Book Cover:** Optionally display the full-screen cover of your current BookOrbit book on the Kindle sleep/lock screen (non-destructive, powered by bundled `fbink` — zero root filesystem modifications).
 - **Native Offline EPUB & PDF Reading:**
   - **EPUB:** Clean horizontal multi-column pagination, chapter Table of Contents, customizable typography (Serif/Sans, font size, line height, margins), and real EPUB CFI generation.
   - **PDF:** Crisp grayscale rendering via an isolated ARMv7 **MuPDF (`mutool`)** bundle, automatic white-margin cropping, background next-page prefetching, page jump, and PDF outline TOC.
@@ -50,7 +51,7 @@ Designed as a clean, cover-first alternative to KOReader — inspired by BookOrb
 
 ### Option 1: Prebuilt Binary (Recommended — No Build Needed)
 
-1. Download **`bookorbit-kindle-v1.0.0-armhf.zip`** from the [Releases page](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
+1. Download **`bookorbit-kindle-v1.1.0-armhf.zip`** (or the latest release) from the [Releases page](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
 2. Connect your Kindle to your computer via USB.
 3. Extract the ZIP **directly into the root folder of your Kindle** so that:
    - `documents/BookOrbit.sh` goes inside your Kindle's existing `documents/` folder
@@ -88,7 +89,7 @@ cd bookorbit-kindle
 ## Guía rápida en español
 
 1. Necesitas un **Kindle con jailbreak** en firmware **5.16.3 o superior (`armhf`)** con soporte de *scriptlets* y Mesquite (por ejemplo AdBreak / WinterBreak + Hotfix).
-2. Descarga **`bookorbit-kindle-v1.0.0-armhf.zip`** desde [Releases](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
+2. Descarga **`bookorbit-kindle-v1.1.0-armhf.zip`** (o la última versión) desde [Releases](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
 3. Conecta tu Kindle por USB y **descomprime el ZIP directamente en la raíz del Kindle** (para que queden `documents/BookOrbit.sh` y la carpeta `bookorbit/` en la raíz).
 4. Expulsa el Kindle de forma segura y abre **BookOrbit** directamente desde tu biblioteca. En el primer arranque introduce la URL de tu servidor BookOrbit e inicia sesión con tu usuario/contraseña o con una API Key (`bok_...`).
 

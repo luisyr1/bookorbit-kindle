@@ -39,6 +39,9 @@ echo "==> Installing BookOrbit for Kindle to $KINDLE_MOUNT ..."
 mkdir -p "$KINDLE_MOUNT/bookorbit/bin" "$KINDLE_MOUNT/bookorbit/ui" "$KINDLE_MOUNT/bookorbit/books" "$KINDLE_MOUNT/bookorbit/covers"
 
 cp -f "$DIST_DIR/bookorbit/bin/bookorbitd" "$KINDLE_MOUNT/bookorbit/bin/bookorbitd"
+if [ -f "$DIST_DIR/bookorbit/bin/fbink" ]; then
+  cp -f "$DIST_DIR/bookorbit/bin/fbink" "$KINDLE_MOUNT/bookorbit/bin/fbink"
+fi
 
 if [ ! -f "$KINDLE_MOUNT/bookorbit/bin/mupdf/mutool" ] || [ ! -f "$KINDLE_MOUNT/bookorbit/bin/mupdf/ld-musl-armhf.so.1" ]; then
   rm -rf "$KINDLE_MOUNT/bookorbit/bin/mupdf"

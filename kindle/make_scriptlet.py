@@ -151,6 +151,14 @@ if [ -f "$SRC_BIN/bookorbitd" ]; then
     fi
 fi
 
+# Sync fbink binary for lockscreen book covers
+if [ -f "$SRC_BIN/fbink" ]; then
+    if [ ! -f "$LOCAL_DIR/fbink" ] || ! cmp -s "$SRC_BIN/fbink" "$LOCAL_DIR/fbink"; then
+        cp -f "$SRC_BIN/fbink" "$LOCAL_DIR/fbink"
+        chmod +x "$LOCAL_DIR/fbink"
+    fi
+fi
+
 # Sync Mesquite UI files (and restart cached Mesquite webview if UI changed)
 UI_CHANGED=0
 if [ -d "$SRC_UI" ]; then
@@ -181,6 +189,7 @@ if [ "$NEED_START" -eq 1 ]; then
         -data "$DATA_DIR" \\
         -cache /tmp/bookorbit_cache \\
         -mupdf "$SRC_BIN/mupdf" \\
+        -fbink "$LOCAL_DIR/fbink" \\
         >"$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
     sleep 1

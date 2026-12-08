@@ -517,6 +517,43 @@ func (c *BookOrbitClient) FetchCoverBytes(bookID int) ([]byte, string, error) {
 	return b, ct, err
 }
 
+func (c *BookOrbitClient) FetchFullCoverBytes(bookID int) ([]byte, error) {
+	base, err := c.baseURL()
+	if err != nil {
+		return nil, err
+	}
+	tryPath := func(p string) ([]byte, int, string, error) {
+		req, err := http.NewRequest("GET", base+p, nil)
+		if err != nil {
+			return nil, 0, "", err
+		}
+		usedToken := c.cfgStore.Get().AccessToken
+		if err := c.applyAuth(req); err != nil {
+			return nil, 0, "", err
+		}
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return nil, 0, "", err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, resp.StatusCode, usedToken, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 12*1024*1024))
+		return b, 200, usedToken, err
+	}
+
+	b, code, usedToken, err := tryPath(fmt.Sprintf("/api/v1/books/%d/cover", bookID))
+	if code == 401 && c.tryRefreshToken(usedToken) {
+		b, code, _, err = tryPath(fmt.Sprintf("/api/v1/books/%d/cover", bookID))
+	}
+	if err == nil && len(b) > 0 {
+		return b, nil
+	}
+	b, _, _, err = tryPath(fmt.Sprintf("/api/v1/books/%d/thumbnail", bookID))
+	return b, err
+}
+
 func (c *BookOrbitClient) DownloadFile(fileID int, destPath string, onProgress func(downloaded, total int64)) (int64, error) {
 	base, err := c.baseURL()
 	if err != nil {

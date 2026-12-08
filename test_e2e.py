@@ -186,6 +186,10 @@ def main():
         assert h2["pendingSync"] == 1, h2
         print("[PASS] Local progress + offline sync queue verified (pendingSync=1)")
 
+        ls = get_json(base + "/api/lockscreen")
+        assert "enabled" in ls and "supported" in ls, ls
+        print("[PASS] Lockscreen status endpoint verified:", ls)
+
         print("\nALL ARMv7 END-TO-END CHECKS PASSED!")
     finally:
         proc.terminate()
