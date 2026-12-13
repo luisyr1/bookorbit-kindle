@@ -18,7 +18,12 @@ func main() {
 	mupdfDir := flag.String("mupdf", "/var/local/bookorbit/mupdf", "Isolated mutool bundle directory")
 	fbinkPath := flag.String("fbink", "/var/local/bookorbit/fbink", "Path to fbink binary for lockscreen covers")
 	uiDir := flag.String("ui", "", "Optional UI directory to serve at / for desktop testing")
+	sessionPath := flag.String("session-file", "", "Optional local Mesquite session file")
 	flag.Parse()
+	session, err := readLocalSession(*sessionPath)
+	if err != nil {
+		log.Fatalf("cannot load local session: %v", err)
+	}
 
 	_ = os.MkdirAll(*dataDir, 0755)
 	_ = os.MkdirAll(*cacheDir, 0755)
@@ -31,13 +36,14 @@ func main() {
 	lockscreen := NewLockscreenManager(cfg, client, *dataDir, *fbinkPath)
 
 	srv := &Server{
-		cfg:        cfg,
-		state:      state,
-		client:     client,
-		epub:       epub,
-		pdf:        pdf,
-		lockscreen: lockscreen,
-		uiDir:      *uiDir,
+		cfg:          cfg,
+		state:        state,
+		client:       client,
+		epub:         epub,
+		pdf:          pdf,
+		lockscreen:   lockscreen,
+		uiDir:        *uiDir,
+		localSession: session,
 	}
 
 	// Best-effort sync flush & lockscreen watcher on startup
@@ -124,22 +130,9 @@ func main() {
 		mux.Handle("/", http.FileServer(http.Dir(*uiDir)))
 	}
 
-	handler := withCORS(mux)
+	handler := restrictLocalAPI(mux, session)
 	log.Printf("bookorbitd listening on %s (data=%s, cache=%s)", *addr, *dataDir, *cacheDir)
 	if err := http.ListenAndServe(*addr, handler); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
-}
-
-func withCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Api-Key")
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(204)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }

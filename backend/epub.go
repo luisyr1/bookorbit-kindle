@@ -5,7 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
-	"mime"
+	"net/http"
 	"net/url"
 	"path"
 	"regexp"
@@ -23,13 +23,13 @@ type EpubTOCItem struct {
 }
 
 type EpubSpineItem struct {
-	Index      int     `json:"index"`
-	ID         string  `json:"id"`
-	Href       string  `json:"href"`
-	Title      string  `json:"title"`
-	Weight     int     `json:"weight"`     // approx text chars
-	StartPct   float64 `json:"startPct"`   // 0..100
-	EndPct     float64 `json:"endPct"`     // 0..100
+	Index    int     `json:"index"`
+	ID       string  `json:"id"`
+	Href     string  `json:"href"`
+	Title    string  `json:"title"`
+	Weight   int     `json:"weight"`   // approx text chars
+	StartPct float64 `json:"startPct"` // 0..100
+	EndPct   float64 `json:"endPct"`   // 0..100
 }
 
 type EpubMeta struct {
@@ -448,17 +448,6 @@ func parseNavTOC(b []byte, navDir string, hrefToSpine map[string]int) []EpubTOCI
 
 // ---- Chapter HTML extraction & URL rewriting ----
 
-var (
-	bodyExtractRe = regexp.MustCompile(`(?is)<body\b[^>]*>(.*)</body>`)
-	scriptStripRe = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script>`)
-	styleStripRe  = regexp.MustCompile(`(?is)<style\b[^>]*>.*?</style>`)
-	srcAttrRe     = regexp.MustCompile(`(?i)(\b(?:src|xlink:href|poster)\s*=\s*)(["'])([^"']+)["']`)
-	hrefAttrRe    = regexp.MustCompile(`(?i)(\bhref\s*=\s*)(["'])([^"']+)["']`)
-	inlineColorRe = regexp.MustCompile(`(?i)\b(?:background|background-color|color|font-family|font-size|line-height|width|height)\s*:[^;"']+;?`)
-	inlineStyleDq = regexp.MustCompile(`(?i)\bstyle\s*=\s*"([^"]*)"`)
-	inlineStyleSq = regexp.MustCompile(`(?i)\bstyle\s*=\s*'([^']*)'`)
-)
-
 type ChapterPayload struct {
 	Index      int     `json:"index"`
 	Title      string  `json:"title"`
@@ -468,7 +457,7 @@ type ChapterPayload struct {
 	SpineCount int     `json:"spineCount"`
 }
 
-func (ep *openedEpub) GetChapter(index int) (*ChapterPayload, error) {
+func (ep *openedEpub) getChapter(index int, assetOrigin, assetSuffix string) (*ChapterPayload, error) {
 	if index < 0 || index >= len(ep.meta.Spine) {
 		return nil, fmt.Errorf("índice de capítulo fuera de rango: %d", index)
 	}
@@ -481,74 +470,10 @@ func (ep *openedEpub) GetChapter(index int) (*ChapterPayload, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := string(raw)
-	if m := bodyExtractRe.FindStringSubmatch(s); len(m) > 1 {
-		s = m[1]
+	s, err := ep.sanitizeChapter(raw, index, assetOrigin+fmt.Sprintf("/api/local/%d/epub/asset/", ep.meta.FileID), assetSuffix)
+	if err != nil {
+		return nil, err
 	}
-	s = scriptStripRe.ReplaceAllString(s, "")
-	s = styleStripRe.ReplaceAllString(s, "")
-
-	chapDir := path.Dir(sp.Href)
-	if chapDir == "." {
-		chapDir = ""
-	}
-	assetPrefix := fmt.Sprintf("/api/local/%d/epub/asset/", ep.meta.FileID)
-
-	// Rewrite src / xlink:href images to local asset server
-	s = srcAttrRe.ReplaceAllStringFunc(s, func(match string) string {
-		parts := srcAttrRe.FindStringSubmatch(match)
-		if len(parts) < 4 {
-			return match
-		}
-		val := strings.TrimSpace(parts[3])
-		if strings.HasPrefix(val, "http://") || strings.HasPrefix(val, "https://") || strings.HasPrefix(val, "data:") || strings.HasPrefix(val, "#") {
-			return match
-		}
-		resolved := resolveEpubPath(chapDir, val)
-		return parts[1] + parts[2] + assetPrefix + urlPathEscapeSegments(resolved) + parts[2]
-	})
-
-	// Rewrite internal chapter links into data-epub-spine attributes
-	hrefToSpine := make(map[string]int, len(ep.meta.Spine))
-	for _, item := range ep.meta.Spine {
-		hrefToSpine[item.Href] = item.Index
-	}
-	s = hrefAttrRe.ReplaceAllStringFunc(s, func(match string) string {
-		parts := hrefAttrRe.FindStringSubmatch(match)
-		if len(parts) < 4 {
-			return match
-		}
-		val := strings.TrimSpace(parts[3])
-		if strings.HasPrefix(val, "http://") || strings.HasPrefix(val, "https://") || strings.HasPrefix(val, "mailto:") {
-			return match
-		}
-		h, frag := splitHrefFrag(val)
-		if h == "" && frag != "" {
-			return fmt.Sprintf(`href="#%s" data-epub-spine="%d" data-epub-frag="%s"`, frag, index, frag)
-		}
-		resolved := resolveEpubPath(chapDir, h)
-		if targetIdx, ok := hrefToSpine[resolved]; ok {
-			return fmt.Sprintf(`href="#" data-epub-spine="%d" data-epub-frag="%s"`, targetIdx, frag)
-		}
-		return match
-	})
-
-	// Clean hostile inline styles (fixed colors, font-sizes, backgrounds) so user typography & e-ink contrast always work
-	cleanStyle := func(re *regexp.Regexp, quote string, input string) string {
-		return re.ReplaceAllStringFunc(input, func(match string) string {
-			parts := re.FindStringSubmatch(match)
-			if len(parts) < 2 {
-				return match
-			}
-			cleaned := strings.TrimSpace(inlineColorRe.ReplaceAllString(parts[1], ""))
-			if cleaned == "" {
-				return ""
-			}
-			return "style=" + quote + cleaned + quote
-		})
-	}
-	s = cleanStyle(inlineStyleDq, `"`, s)
-	s = cleanStyle(inlineStyleSq, `'`, s)
 
 	return &ChapterPayload{
 		Index:      index,
@@ -575,9 +500,11 @@ func (ep *openedEpub) ReadAsset(assetPath string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	ct := mime.TypeByExtension(strings.ToLower(path.Ext(clean)))
-	if ct == "" {
-		ct = "application/octet-stream"
+	ct := http.DetectContentType(b)
+	switch ct {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp":
+	default:
+		return nil, "", fmt.Errorf("asset EPUB no es una imagen raster compatible")
 	}
 	return b, ct, nil
 }

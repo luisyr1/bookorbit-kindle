@@ -14,33 +14,34 @@ import (
 )
 
 type Server struct {
-	cfg        *ConfigStore
-	state      *StateStore
-	client     *BookOrbitClient
-	epub       *EpubManager
-	pdf        *PdfManager
-	lockscreen *LockscreenManager
-	uiDir      string
+	cfg          *ConfigStore
+	state        *StateStore
+	client       *BookOrbitClient
+	epub         *EpubManager
+	pdf          *PdfManager
+	lockscreen   *LockscreenManager
+	localSession string
+	uiDir        string
 }
 
 type EnrichedBook struct {
-	ID              int            `json:"id"`
-	Title           string         `json:"title"`
-	Authors         []string       `json:"authors"`
-	SeriesName      string         `json:"seriesName,omitempty"`
-	SeriesIndex     any            `json:"seriesIndex,omitempty"`
-	FileID          int            `json:"fileId"`
-	Format          string         `json:"format"`
-	SizeBytes       int64          `json:"sizeBytes"`
-	HasCover        bool           `json:"hasCover"`
-	Downloaded      bool           `json:"downloaded"`
-	Progress        float64        `json:"progress"`
-	ReadStatus      string         `json:"readStatus,omitempty"`
-	Page            int            `json:"page,omitempty"`
-	DirtySync       bool           `json:"dirtySync,omitempty"`
-	Supported       bool           `json:"supported"`
-	AllFiles        []BookFileRef  `json:"files,omitempty"`
-	Description     string         `json:"description,omitempty"`
+	ID          int           `json:"id"`
+	Title       string        `json:"title"`
+	Authors     []string      `json:"authors"`
+	SeriesName  string        `json:"seriesName,omitempty"`
+	SeriesIndex any           `json:"seriesIndex,omitempty"`
+	FileID      int           `json:"fileId"`
+	Format      string        `json:"format"`
+	SizeBytes   int64         `json:"sizeBytes"`
+	HasCover    bool          `json:"hasCover"`
+	Downloaded  bool          `json:"downloaded"`
+	Progress    float64       `json:"progress"`
+	ReadStatus  string        `json:"readStatus,omitempty"`
+	Page        int           `json:"page,omitempty"`
+	DirtySync   bool          `json:"dirtySync,omitempty"`
+	Supported   bool          `json:"supported"`
+	AllFiles    []BookFileRef `json:"files,omitempty"`
+	Description string        `json:"description,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -120,17 +121,17 @@ func (s *Server) enrichCard(card BookCard) EnrichedBook {
 
 func (s *Server) localBookToEnriched(lb *LocalBook) EnrichedBook {
 	eb := EnrichedBook{
-		ID:         lb.BookID,
-		Title:      lb.Title,
-		Authors:    lb.Authors,
-		SeriesName: lb.SeriesName,
+		ID:          lb.BookID,
+		Title:       lb.Title,
+		Authors:     lb.Authors,
+		SeriesName:  lb.SeriesName,
 		SeriesIndex: lb.SeriesIndex,
-		FileID:     lb.FileID,
-		Format:     lb.Format,
-		SizeBytes:  lb.SizeBytes,
-		HasCover:   lb.HasCover,
-		Downloaded: true,
-		Supported:  true,
+		FileID:      lb.FileID,
+		Format:      lb.Format,
+		SizeBytes:   lb.SizeBytes,
+		HasCover:    lb.HasCover,
+		Downloaded:  true,
+		Supported:   true,
 	}
 	if lp, ok := s.state.GetProgress(lb.FileID); ok {
 		eb.Progress = lp.Percentage
@@ -1086,7 +1087,12 @@ func (s *Server) handleLocalBookRoutes(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 400, "índice de capítulo inválido")
 				return
 			}
-			ch, err := ep.GetChapter(idx)
+			assetPrefix, assetSuffix := "", ""
+			if s.localSession != "" {
+				assetPrefix = "http://" + r.Host
+				assetSuffix = "?session=" + s.localSession
+			}
+			ch, err := ep.getChapter(idx, assetPrefix, assetSuffix)
 			if err != nil {
 				writeErr(w, 404, err.Error())
 				return
@@ -1099,7 +1105,8 @@ func (s *Server) handleLocalBookRoutes(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.Header().Set("Content-Type", ct)
-			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "private, max-age=86400")
 			w.WriteHeader(200)
 			_, _ = w.Write(b)
 		default:
