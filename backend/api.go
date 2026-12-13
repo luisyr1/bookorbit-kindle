@@ -664,6 +664,7 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Scope       string   `json:"scope"`
 		BookID      int      `json:"bookId"`
 		FileID      int      `json:"fileId"`
 		Format      string   `json:"format"`
@@ -692,6 +693,10 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 	defer s.syncWriteMu.Unlock()
 	cfg := s.ensureDownloadOwner()
 	scope := cfg.progressScope()
+	if req.Scope != "" && scope != req.Scope {
+		writeErr(w, 409, "Cambió la cuenta")
+		return
+	}
 
 	if lb, ok := s.state.GetLocalBook(req.FileID); ok {
 		if scope == "" || lb.ProgressScope != scope {

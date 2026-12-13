@@ -31,7 +31,7 @@ vm.runInNewContext(source.replace(init, `
   apiReq = function(method, url, data, reply) { requests.push({method,url,data,reply}); };
   showToast = function(msg) { notices.push(msg); };
   wireEvents();
-  globalThis.reader = {readerFullscreen,appState,epubState,runBatch,settingsTools,beginReading,estimate,
+  globalThis.reader = {workForm,checkJobs,readerFullscreen,appState,epubState,runBatch,settingsTools,beginReading,estimate,
     setOfflineIndicator,paragraphMark,recordReading,getReading: function(){return reading;}};
 `), context);
 const r = context.reader;
@@ -192,3 +192,24 @@ flick(desc,-100);
 assert.equal(desc.scrollTop,220);
 assert.equal(requests.length,0);
 console.log("Settings, flick distance, physical buttons, TOC and nested scrolling OK");
+r.workForm({title:"Libro"},()=>{});
+element("workTitle").value="Libro";
+element("workAuthor").value="Ana";
+element("lang").value="es";
+element("fmt").value="epub";
+element("check").onclick();
+const check=requests.shift();
+assert.equal(check.data.op,"check");
+assert.equal(check.data.work.preferredFormats[0],"epub");
+check.reply(null,[{alreadySubscribed:true}]);
+assert.match(element("content").innerHTML,/Ya sigues/);
+assert.doesNotMatch(element("content").innerHTML,/Confirmar petición/);
+r.checkJobs();
+requests.shift().reply(null,{scope:"user",data:{jobs:[3]}});
+requests.shift().reply(null,{items:[{id:3,status:"available",matchedBookId:7}],total:1});
+requests.shift().reply(null,{online:true,book:{id:7,fileId:42,supported:true}});
+const auto=requests.shift();
+assert.equal(auto.data.scope,"user");
+auto.reply(null,{alreadyDownloaded:true});
+assert.equal(requests.shift().data.op,"finishedJob");
+console.log("Duplicate requests and scoped Kindle downloads OK");

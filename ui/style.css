@@ -1491,3 +1491,23 @@ html, body {
 #mark-items { margin-top: 26px; }
 #mark-items .toc-item { white-space: normal; word-wrap: break-word; }
 #batch-download { white-space: nowrap; padding: 8px 12px; }
+
+/* E-ink: stable tap targets and single-line page summaries. */
+.nav-item { width:20%; }
+.paper { max-width:1100px; margin:auto; font-size:28px; line-height:1.45; color:#111; word-wrap:break-word; }
+.paper .btn, .paper select { font-size:25px; padding:14px 22px; min-height:72px; margin:4px 10px 12px 0; }
+.paper label { display:block; padding:12px 0; }
+.paper select { background:white; color:black; margin-left:20px; border:2px solid; }
+.paper input[type=checkbox] { width:36px; height:36px; vertical-align:middle; }
+.paper-row { text-align:left; width:100%; display:block; border:none; border-bottom:2px solid #888; background:white; color:black; font:inherit; padding:18px 8px; }
+.paper-row b,.paper-row span { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.paper-row span { font-size:24px; }
+.paper-row:active { background:#eee; }
+.paper-foot { text-align:center; margin-top:20px; }
+@media (max-width:800px), (max-height:980px) {
+  .nav-item { font-size:16px; }
+  .paper,.paper .input {font-size:22px;}
+  .paper-row span {font-size:19px;}
+  .paper-row {padding:10px 4px;}
+  .paper .btn,.paper select {font-size:20px;min-height:54px;padding:10px 14px;}
+}
