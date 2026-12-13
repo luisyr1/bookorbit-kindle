@@ -2,6 +2,19 @@
   "use strict";
 
   var API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:4242" : "";
+  var progressRequestSerial = 0;
+
+  function progressSyncLabel(err, res, pushRemote) {
+    if (err || !res || !res.savedLocal) return "No guardado";
+    if (res.superseded) return "Progreso remoto más reciente";
+    if (res.syncedRemote) return "Sincronizado";
+    return pushRemote ? "Pendiente de sincronizar" : "Guardado en Kindle";
+  }
+
+  function progressReadLabel(res) {
+    if (res.synced === "pending" || (res.progress && res.progress.dirty)) return "Pendiente de sincronizar";
+    return res.online ? "Sincronizado" : "Sin conexión";
+  }
 
   var appState = {
     tab: "home",
@@ -1191,6 +1204,7 @@
   // =========================================================================
 
   function openEpubReader(book) {
+    var openingRevision = ++progressRequestSerial;
     appState.readerMode = "epub";
     epubState.book = book;
     epubState.chapterData = null;
@@ -1234,9 +1248,9 @@
         var page = epubState.page;
         apiReq("GET", "/api/sync/book/" + book.fileId, null, function (serr, sres) {
           if (request !== epubState.chapterRequest || page !== epubState.page ||
-              appState.readerMode !== "epub" || serr || !sres) return;
+              openingRevision !== progressRequestSerial || appState.readerMode !== "epub" || serr || !sres) return;
           if (sres.online) {
-            epubState.lastSyncLabel = "Sync ✓";
+            epubState.lastSyncLabel = progressReadLabel(sres);
             if (sres.remoteNewer && sres.progress) {
               var rp = sres.progress;
               showToast("Sincronizado al " + roundPct(rp.percentage) + "% desde BookOrbit");
@@ -1245,7 +1259,7 @@
               updateEpubFooter();
             }
           } else {
-            epubState.lastSyncLabel = "Offline";
+            epubState.lastSyncLabel = progressReadLabel(sres);
             updateEpubFooter();
           }
         });
@@ -1572,8 +1586,9 @@
     }, 3500);
   }
 
-  function saveEpubProgress(pushRemote) {
+  function saveEpubProgress(pushRemote, notify) {
     if (!epubState.book || !epubState.chapterData) return;
+    var requestSerial = ++progressRequestSerial;
     var pct = computeEpubPercent();
     var frac = epubState.totalPages > 0 ? (epubState.page / epubState.totalPages) : 0;
     apiReq("POST", "/api/sync/progress?sync=" + (pushRemote ? "1" : "0"), {
@@ -1585,10 +1600,11 @@
       chapterIndex: epubState.chapterIndex,
       chapterFrac: frac
     }, function (err, res) {
-      if (pushRemote && !err && res) {
-        epubState.lastSyncLabel = res.syncedRemote ? "Sync ✓" : "Local";
-        updateEpubFooter();
-      }
+      if (appState.readerMode !== "epub" || requestSerial !== progressRequestSerial) return;
+      var label = progressSyncLabel(err, res, pushRemote);
+      epubState.lastSyncLabel = label;
+      updateEpubFooter();
+      if (notify) showToast(label);
     });
   }
 
@@ -1665,6 +1681,7 @@
   // =========================================================================
 
   function openPdfReader(book) {
+    var openingRevision = ++progressRequestSerial;
     appState.readerMode = "pdf";
     pdfState.book = book;
     pdfState.hudOpen = false;
@@ -1699,9 +1716,9 @@
       loadPdfPage(initPage);
 
       apiReq("GET", "/api/sync/book/" + book.fileId, null, function (serr, sres) {
-        if (serr || !sres) return;
+        if (serr || !sres || appState.readerMode !== "pdf" || openingRevision !== progressRequestSerial) return;
         if (sres.online) {
-          pdfState.lastSyncLabel = "Sync ✓";
+          pdfState.lastSyncLabel = progressReadLabel(sres);
           if (sres.remoteNewer && sres.progress && sres.progress.page > 0) {
             showToast("Sincronizado a pág. " + sres.progress.page + " desde BookOrbit");
             loadPdfPage(sres.progress.page);
@@ -1709,7 +1726,7 @@
             updatePdfFooter();
           }
         } else {
-          pdfState.lastSyncLabel = "Offline";
+          pdfState.lastSyncLabel = progressReadLabel(sres);
           updatePdfFooter();
         }
       });
@@ -1777,8 +1794,9 @@
     pdfState.syncTimer = setTimeout(function () { savePdfProgress(true); }, 3000);
   }
 
-  function savePdfProgress(pushRemote) {
+  function savePdfProgress(pushRemote, notify) {
     if (!pdfState.book || !pdfState.meta) return;
+    var requestSerial = ++progressRequestSerial;
     var pct = Math.round(((pdfState.page / pdfState.totalPages) * 100) * 100) / 100;
     apiReq("POST", "/api/sync/progress?sync=" + (pushRemote ? "1" : "0"), {
       bookId: pdfState.book.id,
@@ -1788,10 +1806,11 @@
       page: pdfState.page,
       totalPages: pdfState.totalPages
     }, function (err, res) {
-      if (pushRemote && !err && res) {
-        pdfState.lastSyncLabel = res.syncedRemote ? "Sync ✓" : "Local";
-        updatePdfFooter();
-      }
+      if (appState.readerMode !== "pdf" || requestSerial !== progressRequestSerial) return;
+      var label = progressSyncLabel(err, res, pushRemote);
+      pdfState.lastSyncLabel = label;
+      updatePdfFooter();
+      if (notify) showToast(label);
     });
   }
 
@@ -1915,7 +1934,7 @@
     $("epub-tap-left").onclick = epubPrevPage;
     $("epub-tap-center").onclick = function () { toggleEpubHud(); };
     $("epub-back-btn").onclick = closeEpubReader;
-    $("epub-sync-btn").onclick = function () { saveEpubProgress(true); showToast("Progreso sincronizado"); };
+    $("epub-sync-btn").onclick = function () { saveEpubProgress(true, true); };
     $("epub-prev-ch").onclick = function () {
       if (epubState.chapterIndex > 0) loadEpubChapter(epubState.chapterIndex - 1, 0, function () { scheduleEpubSave(true); });
     };
@@ -1955,7 +1974,7 @@
     $("pdf-tap-left").onclick = pdfPrevPage;
     $("pdf-tap-center").onclick = function () { togglePdfHud(); };
     $("pdf-back-btn").onclick = closePdfReader;
-    $("pdf-sync-btn").onclick = function () { savePdfProgress(true); showToast("Página sincronizada"); };
+    $("pdf-sync-btn").onclick = function () { savePdfProgress(true, true); };
     $("pdf-prev-1").onclick = function () { loadPdfPage(pdfState.page - 1); schedulePdfSave(false); };
     $("pdf-next-1").onclick = function () { loadPdfPage(pdfState.page + 1); schedulePdfSave(false); };
     $("pdf-prev-10").onclick = function () { loadPdfPage(pdfState.page - 10); schedulePdfSave(true); };

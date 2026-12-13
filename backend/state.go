@@ -28,14 +28,15 @@ type LocalProgress struct {
 	BookID       int     `json:"bookId"`
 	FileID       int     `json:"fileId"`
 	Format       string  `json:"format"`
-	Percentage   float64 `json:"percentage"`   // 0..100
+	Percentage   float64 `json:"percentage"` // 0..100
 	CFI          string  `json:"cfi,omitempty"`
 	ChapterIndex int     `json:"chapterIndex"`
-	ChapterFrac  float64 `json:"chapterFrac"`  // 0..1 within chapter
-	Page         int     `json:"page"`         // 1-based for PDF
-	TotalPages   int     `json:"totalPages"`   // for PDF
-	UpdatedAt    string  `json:"updatedAt"`    // RFC3339 UTC
-	Dirty        bool    `json:"dirty"`        // needs push to server
+	ChapterFrac  float64 `json:"chapterFrac"` // 0..1 within chapter
+	Page         int     `json:"page"`        // 1-based for PDF
+	TotalPages   int     `json:"totalPages"`  // for PDF
+	UpdatedAt    string  `json:"updatedAt"`   // RFC3339 UTC
+	Revision     uint64  `json:"revision,omitempty"`
+	Dirty        bool    `json:"dirty"` // needs push to server
 	LastSyncedAt string  `json:"lastSyncedAt,omitempty"`
 }
 
@@ -207,12 +208,56 @@ func (s *StateStore) GetProgress(fileID int) (*LocalProgress, bool) {
 func (s *StateStore) SaveProgress(p *LocalProgress) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	key := keyFor(p.FileID)
+	prev := s.state.Progress[key]
 	cp := *p
 	if cp.UpdatedAt == "" {
-		cp.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		cp.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	s.state.Progress[keyFor(p.FileID)] = &cp
-	return s.saveLocked()
+	if err := s.commitProgressLocked(key, prev, &cp); err != nil {
+		return err
+	}
+	*p = cp
+	return nil
+}
+
+// commitProgressLocked publishes a revision only when it was persisted.
+func (s *StateStore) commitProgressLocked(key string, prev, next *LocalProgress) error {
+	next.Revision = 1
+	if prev != nil {
+		next.Revision = prev.Revision + 1
+	}
+	s.state.Progress[key] = next
+	if err := s.saveLocked(); err != nil {
+		if prev == nil {
+			delete(s.state.Progress, key)
+		} else {
+			s.state.Progress[key] = prev
+		}
+		return err
+	}
+	return nil
+}
+
+// ReplaceProgressIfCurrent applies a sync response to exactly the revision it
+// belongs to, not to a later page turn. A nil expected value means no local row.
+func (s *StateStore) ReplaceProgressIfCurrent(expected, replacement *LocalProgress) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := keyFor(replacement.FileID)
+	current := s.state.Progress[key]
+	if expected == nil {
+		if current != nil {
+			return false, nil
+		}
+	} else if current == nil || *current != *expected {
+		return false, nil
+	}
+	cp := *replacement
+	if err := s.commitProgressLocked(key, current, &cp); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *StateStore) DirtyProgressList() []*LocalProgress {
@@ -226,16 +271,6 @@ func (s *StateStore) DirtyProgressList() []*LocalProgress {
 		}
 	}
 	return out
-}
-
-func (s *StateStore) MarkSynced(fileID int, syncedAt string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if p, ok := s.state.Progress[keyFor(fileID)]; ok {
-		p.Dirty = false
-		p.LastSyncedAt = syncedAt
-		_ = s.saveLocked()
-	}
 }
 
 func (s *StateStore) SetDownloadStatus(st *DownloadStatus) {

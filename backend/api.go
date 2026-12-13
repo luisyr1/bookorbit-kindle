@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -10,17 +11,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Server struct {
-	cfg        *ConfigStore
-	state      *StateStore
-	client     *BookOrbitClient
-	epub       *EpubManager
-	pdf        *PdfManager
-	lockscreen *LockscreenManager
-	uiDir      string
+	syncWriteMu sync.Mutex
+	cfg         *ConfigStore
+	state       *StateStore
+	client      *BookOrbitClient
+	epub        *EpubManager
+	pdf         *PdfManager
+	lockscreen  *LockscreenManager
+	uiDir       string
 }
 
 type EnrichedBook struct {
@@ -845,12 +848,20 @@ func (s *Server) handleSyncBook(w http.ResponseWriter, r *http.Request, fileID i
 	}
 
 	if hasLocal && local.Dirty && localTime.After(remoteTime) {
-		_, _ = s.pushOneProgress(local)
+		result, confirmed, err := s.pushOneProgress(local)
 		updatedLocal, _ := s.state.GetProgress(fileID)
+		synced := "pending"
+		remoteNewer := confirmed && result.Status == "superseded"
+		if confirmed && updatedLocal != nil && !updatedLocal.Dirty {
+			synced = "pushed"
+			if remoteNewer {
+				synced = "pulled"
+			}
+		}
 		writeJSON(w, 200, map[string]any{
-			"online":      true,
-			"synced":      "pushed",
-			"remoteNewer": false,
+			"online":      err == nil,
+			"synced":      synced,
+			"remoteNewer": remoteNewer && synced == "pulled",
 			"progress":    updatedLocal,
 		})
 		return
@@ -860,20 +871,31 @@ func (s *Server) handleSyncBook(w http.ResponseWriter, r *http.Request, fileID i
 	if remote != nil && (remote.Percentage > 0 || (remote.Text.Page != nil && *remote.Text.Page > 1) || (remote.Text.CFI != nil && *remote.Text.CFI != "")) {
 		if !hasLocal || remoteTime.After(localTime.Add(2*time.Second)) {
 			merged := s.applyRemoteToLocal(lb, remote)
-			_ = s.state.SaveProgress(merged)
-			writeJSON(w, 200, map[string]any{
-				"online":      true,
-				"synced":      "pulled",
-				"remoteNewer": true,
-				"progress":    merged,
-			})
-			return
+			applied, err := s.state.ReplaceProgressIfCurrent(local, merged)
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			if applied {
+				writeJSON(w, 200, map[string]any{
+					"online":      true,
+					"synced":      "pulled",
+					"remoteNewer": true,
+					"progress":    merged,
+				})
+				return
+			}
+			local, _ = s.state.GetProgress(fileID)
 		}
 	}
 
+	synced := "up-to-date"
+	if local != nil && local.Dirty {
+		synced = "pending"
+	}
 	writeJSON(w, 200, map[string]any{
 		"online":      true,
-		"synced":      "up-to-date",
+		"synced":      synced,
 		"remoteNewer": false,
 		"progress":    local,
 	})
@@ -914,36 +936,63 @@ func (s *Server) buildWrite(lp *LocalProgress) ReadingProgressWrite {
 	return w
 }
 
-func (s *Server) pushOneProgress(lp *LocalProgress) (*ReadingProgressWriteResult, error) {
+// applyProgressResult never clears a revision on a missing or unrecognised
+// response. For conflicts, the server position is subject to the same guard.
+func (s *Server) applyProgressResult(sent *LocalProgress, result ReadingProgressWriteResult) (bool, error) {
+	if result.FileID != sent.FileID {
+		return false, fmt.Errorf("respuesta de sincronización para otro archivo")
+	}
+	switch result.Status {
+	case "saved":
+		done := *sent
+		done.Dirty = false
+		done.LastSyncedAt = time.Now().UTC().Format(time.RFC3339)
+		return s.state.ReplaceProgressIfCurrent(sent, &done)
+	case "superseded":
+		lb, ok := s.state.GetLocalBook(sent.FileID)
+		if !ok {
+			return false, fmt.Errorf("no se pudo recuperar el progreso remoto del archivo %d", sent.FileID)
+		}
+		return s.state.ReplaceProgressIfCurrent(sent, s.applyRemoteToLocal(lb, &result.Progress))
+	default:
+		return false, fmt.Errorf("BookOrbit no confirmó el progreso del archivo %d (estado: %q)", sent.FileID, result.Status)
+	}
+}
+
+func (s *Server) pushOneProgress(lp *LocalProgress) (*ReadingProgressWriteResult, bool, error) {
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
+
+	// A newer local save can overtake us while we wait for another write.
+	current, ok := s.state.GetProgress(lp.FileID)
+	if !ok || *current != *lp {
+		return nil, false, nil
+	}
 	resp, err := s.client.PutReadingProgress([]ReadingProgressWrite{s.buildWrite(lp)})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	if len(resp.Results) > 0 {
-		res := resp.Results[0]
-		if res.Status == "superseded" {
-			if lb, ok := s.state.GetLocalBook(lp.FileID); ok {
-				merged := s.applyRemoteToLocal(lb, &res.Progress)
-				_ = s.state.SaveProgress(merged)
-			}
-		} else {
-			s.state.MarkSynced(lp.FileID, now)
-		}
-		return &res, nil
+	if len(resp.Results) != 1 {
+		return nil, false, fmt.Errorf("BookOrbit no devolvió un resultado único para el archivo %d", lp.FileID)
 	}
-	s.state.MarkSynced(lp.FileID, now)
-	return nil, nil
+	result := resp.Results[0]
+	applied, err := s.applyProgressResult(lp, result)
+	return &result, applied, err
 }
 
 func (s *Server) flushDirtyProgress() (int, error) {
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
+
 	dirty := s.state.DirtyProgressList()
 	if len(dirty) == 0 {
 		return 0, nil
 	}
 	writes := make([]ReadingProgressWrite, 0, len(dirty))
+	sent := make(map[int]*LocalProgress)
 	for _, lp := range dirty {
 		writes = append(writes, s.buildWrite(lp))
+		sent[lp.FileID] = lp
 		if len(writes) >= 25 {
 			break
 		}
@@ -952,18 +1001,29 @@ func (s *Server) flushDirtyProgress() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	for _, res := range resp.Results {
-		if res.Status == "superseded" {
-			if lb, ok := s.state.GetLocalBook(res.FileID); ok {
-				merged := s.applyRemoteToLocal(lb, &res.Progress)
-				_ = s.state.SaveProgress(merged)
-			}
-		} else {
-			s.state.MarkSynced(res.FileID, now)
+	n := 0
+	var errs []error
+	results := make(map[int][]ReadingProgressWriteResult)
+	for _, result := range resp.Results {
+		if sent[result.FileID] != nil {
+			results[result.FileID] = append(results[result.FileID], result)
 		}
 	}
-	return len(resp.Results), nil
+	for id, lp := range sent {
+		replies := results[id]
+		if len(replies) != 1 {
+			errs = append(errs, fmt.Errorf("BookOrbit no devolvió un resultado único para el archivo %d", id))
+			continue
+		}
+		applied, err := s.applyProgressResult(lp, replies[0])
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if applied {
+			n++
+		}
+	}
+	return n, errors.Join(errs...)
 }
 
 func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {
@@ -980,7 +1040,7 @@ func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "fileId requerido")
 		return
 	}
-	req.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	req.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	req.Dirty = true
 	if err := s.state.SaveProgress(&req); err != nil {
 		writeErr(w, 500, err.Error())
@@ -993,7 +1053,7 @@ func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.pushOneProgress(&req)
+	res, confirmed, err := s.pushOneProgress(&req)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{
 			"savedLocal":   true,
@@ -1002,11 +1062,11 @@ func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	superseded := res != nil && res.Status == "superseded"
+	superseded := confirmed && res.Status == "superseded"
 	updated, _ := s.state.GetProgress(req.FileID)
 	writeJSON(w, 200, map[string]any{
 		"savedLocal":   true,
-		"syncedRemote": true,
+		"syncedRemote": confirmed && updated != nil && !updated.Dirty,
 		"superseded":   superseded,
 		"progress":     updated,
 	})
