@@ -16,6 +16,12 @@
     return res.online ? "Sincronizado" : "Sin conexión";
   }
 
+  var LOCAL_SESSION = window.location.protocol === "file:" ? (window.BOOKORBIT_LOCAL_SESSION || "") : "";
+
+  function imageURL(path) {
+    return API_BASE + path + (LOCAL_SESSION ? (path.indexOf("?") < 0 ? "?" : "&") + "session=" + encodeURIComponent(LOCAL_SESSION) : "");
+  }
+
   var appState = {
     tab: "home",
     health: null,
@@ -118,6 +124,7 @@
   function apiReq(method, path, body, cb) {
     var xhr = new XMLHttpRequest();
     xhr.open(method, API_BASE + path, true);
+    if (LOCAL_SESSION) xhr.setRequestHeader("X-BookOrbit-Session", LOCAL_SESSION);
     if (body !== null && body !== undefined) {
       xhr.setRequestHeader("Content-Type", "application/json");
     }
@@ -151,7 +158,7 @@
       '<div class="cover-placeholder-author">' + author + "</div>" +
       "</div>";
     if (!book.hasCover) return ph;
-    var url = API_BASE + "/api/cover/" + book.id;
+    var url = imageURL("/api/cover/" + book.id);
     return ph + '<img src="' + url + '" alt="" onerror="this.style.display=\'none\'">';
   }
 
@@ -1111,7 +1118,7 @@
       apiReq("GET", "/api/book/" + book.id, null, function (err, res) {
         if (!err && res && res.book && appState.detailBook && appState.detailBook.id === book.id) {
           if (res.book.description) {
-            $("detail-desc").innerHTML = res.book.description;
+            $("detail-desc").textContent = res.book.description;
           }
         }
       });
@@ -1747,8 +1754,7 @@
 
   function pdfPageUrl(page) {
     var p = pdfState.prefs || { pdfCrop: true, pdfDpi: 170 };
-    return (
-      API_BASE +
+    return imageURL(
       "/api/local/" + pdfState.book.fileId + "/pdf/page/" + page +
       "?dpi=" + (p.pdfDpi || 170) +
       "&crop=" + (p.pdfCrop ? "1" : "0")

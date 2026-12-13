@@ -134,8 +134,22 @@ TARGET_UI="/var/local/mesquite/BookOrbit"
 DB="/var/local/appreg.db"
 PID_FILE="/tmp/bookorbitd.pid"
 LOG_FILE="/tmp/bookorbitd.log"
+SESSION_FILE="$LOCAL_DIR/local-session"
+SESSION_CREATED=0
 
 mkdir -p "$LOCAL_DIR" "$DATA_DIR/books" "$DATA_DIR/covers" "/tmp/bookorbit_cache"
+
+# Keep the Mesquite API capability off the USB-visible partition.
+if [ ! -s "$SESSION_FILE" ]; then
+    (umask 077; cat /proc/sys/kernel/random/uuid > "$SESSION_FILE".tmp) || exit 1
+    mv -f "$SESSION_FILE".tmp "$SESSION_FILE" || exit 1
+    SESSION_CREATED=1
+fi
+SESSION="$(cat "$SESSION_FILE")" || exit 1
+case "$SESSION" in
+    ""|*[!0-9a-f-]*) exit 1 ;;
+esac
+[ "${{#SESSION}}" -eq 36 ] || exit 1
 
 # Sync binary and isolated mupdf bundle to /var/local (ext4 with exec permissions)
 if [ -f "$SRC_BIN/bookorbitd" ]; then
@@ -169,7 +183,14 @@ if [ -d "$SRC_UI" ]; then
     cp -r "$SRC_UI" "$TARGET_UI" || exit 1
 fi
 
-if [ "$UI_CHANGED" -eq 1 ]; then
+# Only the installed Mesquite application receives the token.
+printf 'window.BOOKORBIT_LOCAL_SESSION = "%s";\n' "$SESSION" > "$TARGET_UI/session.js" || exit 1
+if [ "$SESSION_CREATED" -eq 1 ] && [ -f "$PID_FILE" ]; then
+    killall bookorbitd 2>/dev/null || true
+    rm -f "$PID_FILE"
+fi
+
+if [ "$UI_CHANGED" -eq 1 ] || [ "$SESSION_CREATED" -eq 1 ]; then
     killall mesquite 2>/dev/null || true
     sleep 1
 fi
@@ -186,6 +207,7 @@ fi
 if [ "$NEED_START" -eq 1 ]; then
     nohup "$LOCAL_DIR/bookorbitd" \\
         -addr 127.0.0.1:4242 \\
+        -session-file "$SESSION_FILE" \\
         -data "$DATA_DIR" \\
         -cache /tmp/bookorbit_cache \\
         -mupdf "$SRC_BIN/mupdf" \\
