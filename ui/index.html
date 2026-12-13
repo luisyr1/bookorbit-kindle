@@ -10,6 +10,15 @@
   <div id="toast" class="toast hidden"></div>
 
   <!-- ========== FIXED MOBILE-STYLE APP SHELL (ZERO FLEXBOX) ========== -->
+  <div id="marks-panel" class="reader-drawer hidden">
+    <div class="panel-header"><strong>Marcas y subrayados</strong>
+      <div class="panel-header-btn"><button id="marks-close" class="btn btn-ghost btn-sm">Cerrar</button></div>
+    </div>
+    <button id="mark-add" class="btn btn-primary btn-sm">Añadir marcador</button>
+    <button id="mark-highlight" class="btn btn-outline btn-sm">Subrayar párrafo</button>
+    <button id="marks-sync" class="btn btn-outline btn-sm">Sincronizar</button>
+    <div id="mark-items"></div>
+  </div>
   <div id="shell-view" class="shell">
     <div class="topbar">
       <div class="brand">
@@ -102,6 +111,8 @@
       <div class="hud-left-cell"><button id="epub-back-btn" class="btn btn-ghost btn-sm">← Volver</button></div>
       <div id="epub-hud-title" class="hud-title"></div>
       <div class="hud-actions">
+        <button id="epub-marks" class="btn btn-outline btn-sm">Marcas</button>
+        <button id="epub-night" class="btn btn-outline btn-sm">Noche</button>
         <button id="epub-toc-btn" class="btn btn-outline btn-sm">Índice</button>
         <button id="epub-aa-btn" class="btn btn-outline btn-sm">Aa</button>
         <button id="epub-sync-btn" class="btn btn-outline btn-sm">Sync</button>
@@ -183,6 +194,8 @@
       <div class="hud-left-cell"><button id="pdf-back-btn" class="btn btn-ghost btn-sm">← Volver</button></div>
       <div id="pdf-hud-title" class="hud-title"></div>
       <div class="hud-actions">
+        <button id="pdf-marks" class="btn btn-outline btn-sm">Marcas</button>
+        <button id="pdf-night" class="btn btn-outline btn-sm">Noche</button>
         <button id="pdf-toc-btn" class="btn btn-outline btn-sm hidden">Índice</button>
         <button id="pdf-opt-btn" class="btn btn-outline btn-sm">Vista</button>
         <button id="pdf-sync-btn" class="btn btn-outline btn-sm">Sync</button>

@@ -60,6 +60,9 @@ func main() {
 	}()
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/update", srv.handleUpdate)
+	mux.HandleFunc("/api/stats", srv.handleStats)
+	mux.HandleFunc("/api/marks", srv.handleMarks)
 	mux.HandleFunc("/api/health", srv.handleHealth)
 	mux.HandleFunc("/api/config", srv.handleConfig)
 	mux.HandleFunc("/api/login", srv.handleLogin)

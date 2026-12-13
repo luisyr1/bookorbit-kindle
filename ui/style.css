@@ -1160,7 +1160,9 @@ html, body {
 }
 
 .epub-columns p {
-  margin-bottom: 0.65em;
+  margin-bottom: 0;
+  orphans: 2;
+  widows: 2;
   text-indent: 1.2em;
 }
 
@@ -1429,3 +1431,20 @@ html, body {
   margin-right: 14px;
   vertical-align: middle;
 }
+
+.epub-columns pre { white-space: pre-wrap; }
+.epub-columns { -webkit-text-size-adjust: 100%; }
+.reader-shell.night, .night .epub-columns, .night .reader-footer,
+.night .pdf-stage, .night .epub-columns a {
+  background: #000;
+  color: #fff;
+}
+.night .pdf-img, .night .epub-columns img {
+  -webkit-filter: invert(1);
+  filter: invert(1);
+}
+.night .reader-hud-top, .night .reader-hud-bottom,
+.night .reader-panel, .night .reader-drawer { color: #000; }
+#mark-items { margin-top: 26px; }
+#mark-items .toc-item { white-space: normal; word-wrap: break-word; }
+#batch-download { white-space: nowrap; padding: 8px 12px; }

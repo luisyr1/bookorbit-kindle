@@ -170,8 +170,20 @@ func (s *StateStore) PutLocalBook(b *LocalBook) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp := *b
-	s.state.Books[keyFor(b.FileID)] = &cp
-	return s.saveLocked()
+	key := keyFor(b.FileID)
+	prev := s.state.Books[key]
+	s.state.Books[key] = &cp
+	if err := s.saveLocked(); err != nil {
+		if prev == nil {
+			delete(s.state.Books, key)
+		} else {
+			s.state.Books[key] = prev
+		}
+		return err
+	}
+	// The persisted book is now the sole source of download completion.
+	delete(s.downloads, b.FileID)
+	return nil
 }
 
 func (s *StateStore) TouchBookOpened(fileID int) {

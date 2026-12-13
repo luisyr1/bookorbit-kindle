@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -203,7 +204,7 @@ func (c *BookOrbitClient) tryRefreshToken(expected Config) (Config, bool) {
 	if !cfg.sameAuthSession(expected) || cfg.AuthMode == "apikey" {
 		return Config{}, false
 	}
-	if cfg.AccessToken != "" && expected.AccessToken != "" && cfg.AccessToken != expected.AccessToken {
+	if cfg.AccessToken != "" && cfg.AccessToken != expected.AccessToken {
 		return cfg, true
 	}
 	if cfg.RefreshToken == "" || cfg.ServerURL == "" {
@@ -226,7 +227,7 @@ func (c *BookOrbitClient) tryRefreshToken(expected Config) (Config, bool) {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	if resp.StatusCode != 200 && resp.StatusCode != 201 {
-		log.Printf("auth refresh failed HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		log.Printf("auth refresh failed HTTP %d", resp.StatusCode)
 		return Config{}, false
 	}
 	var lr LoginResponse
@@ -255,10 +256,32 @@ func (c *BookOrbitClient) tryRefreshToken(expected Config) (Config, bool) {
 	return cfg, true
 }
 
+// Only use exp to schedule refresh. The server verifies credentials.
+func needsRefresh(cfg Config) bool {
+	if cfg.AuthMode == "apikey" || cfg.RefreshToken == "" {
+		return false
+	}
+	if cfg.AccessToken == "" {
+		return true
+	}
+	parts := strings.Split(cfg.AccessToken, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var claims struct{ Exp int64 }
+	return err == nil && json.Unmarshal(payload, &claims) == nil && claims.Exp > 0 && claims.Exp <= time.Now().Unix()+45
+}
+
 func (c *BookOrbitClient) doJSON(method, path string, reqBody any, out any) error {
 	cfg := c.cfgStore.Get()
 	if cfg.ServerURL == "" {
 		return errors.New("serverUrl no configurado")
+	}
+	if needsRefresh(cfg) {
+		if updated, ok := c.tryRefreshToken(cfg); ok {
+			cfg = updated
+		}
 	}
 	var err error
 
@@ -445,10 +468,19 @@ func (c *BookOrbitClient) QueryBooks(q string, sortField, sortDir string, page, 
 	}
 	var res BooksPage
 	if err := c.doJSON("POST", path, body, &res); err != nil {
-		// Fallback without filter if a server version rejects the rule schema
-		delete(body, "filter")
-		if err2 := c.doJSON("POST", path, body, &res); err2 != nil {
+		// Only drop the filter when the server rejects the schema.
+		switch {
+		case strings.HasPrefix(err.Error(), "HTTP 400:"), strings.HasPrefix(err.Error(), "HTTP 422:"):
+			delete(body, "filter")
+		case strings.HasPrefix(err.Error(), "HTTP 401:"):
 			return nil, err
+		default:
+			// The first request after wake may hit a stale Wi-Fi connection.
+			c.http.CloseIdleConnections()
+			time.Sleep(650 * time.Millisecond)
+		}
+		if err2 := c.doJSON("POST", path, body, &res); err2 != nil {
+			return nil, err2
 		}
 	}
 	return &res, nil

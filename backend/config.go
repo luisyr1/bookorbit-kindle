@@ -12,6 +12,7 @@ import (
 )
 
 type ReaderPrefs struct {
+	Night      bool    `json:"night"`
 	FontFamily string  `json:"fontFamily"` // "serif", "sans", "publisher"
 	FontSize   int     `json:"fontSize"`   // px, e.g. 22
 	LineHeight float64 `json:"lineHeight"` // e.g. 1.6

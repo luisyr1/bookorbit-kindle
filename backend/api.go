@@ -16,6 +16,8 @@ import (
 )
 
 type Server struct {
+	readingMu    sync.Mutex
+	updateMu     sync.Mutex
 	syncWriteMu  sync.Mutex
 	cfg          *ConfigStore
 	state        *StateStore
@@ -745,7 +747,7 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		_ = s.state.PutLocalBook(&LocalBook{
+		if err := s.state.PutLocalBook(&LocalBook{
 			ProgressScope: scope,
 			BookID:        req.BookID,
 			FileID:        req.FileID,
@@ -758,15 +760,14 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 			SizeBytes:     size,
 			HasCover:      req.HasCover,
 			DownloadedAt:  time.Now().UTC(),
-		})
-		s.state.SetDownloadStatus(&DownloadStatus{
-			BookID:     req.BookID,
-			FileID:     req.FileID,
-			Active:     false,
-			Downloaded: size,
-			Total:      size,
-			Percent:    100,
-		})
+		}); err != nil {
+			_ = os.Remove(dest)
+			s.state.SetDownloadStatus(&DownloadStatus{
+				BookID: req.BookID,
+				FileID: req.FileID,
+				Error:  "No se pudo guardar la descarga: " + err.Error(),
+			})
+		}
 	}()
 
 	writeJSON(w, 202, st)

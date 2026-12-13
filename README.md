@@ -138,3 +138,18 @@ Kindle Library (documents/BookOrbit.sh)
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Lectura y actualizaciones desde la versión 1.2
+
+- **Aa** permite ajustar el tamaño y los márgenes de los EPUB. El lector conserva la posición del texto y deja espacio al pie de las columnas.
+- **Noche** cambia el contraste del lector. **Marcas** añade marcadores en EPUB y PDF. En EPUB, pulsa **Subrayar párrafo** y elige uno de los párrafos visibles. Las marcas se guardan en el dispositivo y se intenta sincronizarlas con la cuenta del libro. Usa **Marcas → Sincronizar** para importar marcas compatibles o reintentar después de recuperar el Wi-Fi. Las descargas antiguas deben vincularse antes de crear marcas que quieras sincronizar.
+- Tras dos avances, el pie muestra una estimación del tiempo restante al ritmo actual. **Ajustes** muestra los minutos y avances de hoy y los últimos siete días en este Kindle. Los intervalos de más de cinco minutos sin pasar página se descartan.
+- **Biblioteca → Descargar página** descarga los títulos pendientes de la vista actual, de uno en uno. Mantén BookOrbit abierto hasta que aparezca el resumen.
+- Si no se puede cargar la biblioteca, toca **Reintentar**. El lector renueva las credenciales de sesión antes de caducar cuando es posible. Una sesión revocada o caducada en el servidor requiere volver a iniciar sesión.
+- **Ajustes → Buscar actualización** consulta la última versión estable de GitHub. Pulsa **Instalar** para confirmar y espera a que termine. Sal y vuelve a abrir BookOrbit. El primer salto desde la versión 1.1 requiere USB. No desconectes la alimentación durante la instalación.
+
+### Paquete para actualizar por Wi-Fi
+
+Al preparar una versión, actualiza la constante kindleVersion de backend/update.go y ejecuta el build. El script kindle/package_update.py genera un ZIP adicional en dist con el sufijo -update-armhf.zip. Adjunta ese archivo a la publicación estable con la misma etiqueta de versión, junto al paquete completo. El actualizador requiere el SHA-256 que devuelve GitHub y solo instala el cliente ARM, la interfaz y el lanzador. Conserva los componentes PDF y FBInk existentes. Si cambian las dependencias nativas, utiliza el paquete completo por USB. Las copias anteriores quedan en bookorbit/.previous-*.
+
+Para probar el paquete en un directorio temporal, ejecuta desde backend el test TestUpdate con BOOKORBIT_TEST_UPDATE apuntando al ZIP. BOOKORBIT_TEST_EPUB permite pasar una ruta local al test TestLocalEPUBSample sin incluir el libro en el repositorio.
