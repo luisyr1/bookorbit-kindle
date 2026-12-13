@@ -70,7 +70,7 @@ const source = fs.readFileSync(path.join(__dirname, "ui", "app.js"), "utf8");
 const init = '  document.addEventListener("DOMContentLoaded", boot);';
 assert.ok(source.includes(init));
 vm.runInNewContext(source.replace(init, [
-  'globalThis.reader = { state: epubState, layout: layoutEpubColumns,',
+  'globalThis.reader = { findAnchor, state: epubState, layout: layoutEpubColumns,',
   'pathForCFI: epubPathForCFI, buildCFI: buildEpubCFI,',
   'capture: epubAnchorAtPage, fragment: epubFragmentRect };'
 ].join("\n")), ctx, { filename: "ui/app.js" });
@@ -96,3 +96,6 @@ assert.equal(reader.state.page, 3, "encoded fragment resolves within the chapter
 reader.layout(0, false, "", "missing");
 assert.equal(reader.state.page, 0, "missing fragment falls back safely");
 console.log("EPUB: exact location, reflow, legacy fallback and encoded fragments OK");
+assert.equal(reader.findAnchor(root,"KlMn"),"/4/1:10");
+assert.equal(reader.findAnchor(root,".*"),"");
+console.log("Search resolves a literal query to a text position OK");

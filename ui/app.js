@@ -250,6 +250,8 @@
 
   function setReaderMode(mode) {
     if(!mode && $("ending"))$("ending").className="reader-drawer hidden";
+    jumps=[]; toolsSerial++;
+    if($("reader-tools"))$("reader-tools").className="reader-drawer hidden";
     appState.readerMode = mode;
     setupKindleChrome();
   }
@@ -1663,6 +1665,9 @@
     vp.style.right = (p.marginX || 56) + "px";
     vp.style.top = (p.marginY || 40) + "px";
     cols.className = "epub-columns" + (p.fontFamily === "sans" ? " font-sans" : "");
+    cols.style.textAlign=p.ragged?"left":"justify";
+    cols.style.webkitHyphens=cols.style.hyphens=p.noHyphens?"none":"auto";
+    loadFont(p.fontFamily||"serif",cols);
     cols.style.fontSize = (p.fontSize || 40) + "px";
     cols.style.lineHeight = String(p.lineHeight || 1.58);
 
@@ -1879,7 +1884,7 @@
     updateEpubFooter();
   }
 
-  function loadEpubChapter(index, targetFracOrLast, cb, cfi, fragment) {
+  function loadEpubChapter(index, targetFracOrLast, cb, cfi, fragment, query) {
     if (!epubState.meta || !epubState.meta.spine || epubState.meta.spine.length === 0) return;
     if (index < 0) index = 0;
     if (index >= epubState.meta.spine.length) index = epubState.meta.spine.length - 1;
@@ -1919,7 +1924,7 @@
       var goLast = (targetFracOrLast === "last");
       var frac = (typeof targetFracOrLast === "number") ? targetFracOrLast : 0;
 
-      var anchor = epubPathForCFI(cfi, index);
+      var anchor = query?findAnchor(cols,query):epubPathForCFI(cfi, index);
       layoutEpubColumns(frac, goLast, anchor, fragment);
       var shownPage = epubState.page;
       setTimeout(function () {
@@ -1953,6 +1958,7 @@
     $("epub-footer-pos").textContent =
       (epubState.page + 1) + "/" + epubState.totalPages + " · " + pct + "%" +
       (epubState.lastSyncLabel ? " · " + epubState.lastSyncLabel : "");
+    footer("epub",pct,epubState.page+1,epubState.totalPages,remaining.slice(3));
     $("epub-hud-pos").textContent = "Cap. " + (epubState.chapterIndex + 1) + "/" + (ch ? ch.spineCount : 1) + " · " + pct + "%";
     $("epub-hud-bar").style.width = pct + "%";
   }
@@ -2045,6 +2051,7 @@
     for (var j = 0; j < btns.length; j++) {
       btns[j].onclick = function () {
         var sp = parseInt(this.getAttribute("data-sp"), 10);
+        rememberJump();
         var fragment = this.getAttribute("data-frag");
         toggleEpubHud(false);
         loadEpubChapter(sp, 0, function () { scheduleEpubSave(true); }, null, fragment);
@@ -2178,6 +2185,7 @@
     $("pdf-footer-pos").textContent =
       "Pág. " + pdfState.page + "/" + pdfState.totalPages + " · " + pct + "%" +
       (pdfState.lastSyncLabel ? " · " + pdfState.lastSyncLabel : "");
+    footer("pdf",pct,pdfState.page,pdfState.totalPages,estimate(pdfState.totalPages-pdfState.page,null).slice(3));
     $("pdf-page-input").value = String(pdfState.page);
     $("pdf-hud-bar").style.width = pct + "%";
   }
@@ -2269,6 +2277,7 @@
     var items = list.getElementsByClassName("toc-item");
     for (var j = 0; j < items.length; j++) {
       items[j].onclick = function () {
+        rememberJump();
         var pg = parseInt(this.getAttribute("data-pg"), 10);
         togglePdfHud(false);
         loadPdfPage(pg);
@@ -2284,7 +2293,7 @@
       var panel = $(id);
       return panel && panel.className.indexOf("hidden") < 0 ? panel : null;
     }
-    if (appState.readerMode) return visible("marks-panel") || visible(appState.readerMode + "-toc-panel");
+    if (appState.readerMode) return visible("reader-tools") || visible("marks-panel") || visible(appState.readerMode + "-toc-panel");
     if (visible("detail-modal")) return $("detail-sheet");
     return appState.tab === "settings" ? $("content") : null;
   }
@@ -2388,7 +2397,7 @@
       if (!epubState.hudOpen) readerFullscreen(true);
     };
     $("epub-back-btn").onclick = closeReaderIfOpen;
-    $("epub-sync-btn").onclick = function () { saveEpubProgress(true, true); };
+    $("epub-sync-btn").onclick = toolMenu;
     $("epub-prev-ch").onclick = function () {
       if (epubState.chapterIndex > 0) loadEpubChapter(epubState.chapterIndex - 1, 0, function () { scheduleEpubSave(true); });
     };
@@ -2397,6 +2406,8 @@
         loadEpubChapter(epubState.chapterIndex + 1, 0, function () { scheduleEpubSave(true); });
       }
     };
+    holdWord();
+    $("design-open").onclick=readerDesign;
     $("epub-aa-btn").onclick = function () { $("epub-aa-panel").className = "reader-panel"; };
     $("epub-aa-close").onclick = function () { toggleEpubHud(false); readerFullscreen(true); };
     $("epub-toc-btn").onclick = function () { $("epub-toc-panel").className = "reader-drawer"; };
@@ -2432,7 +2443,7 @@
       if (!pdfState.hudOpen) readerFullscreen(true);
     };
     $("pdf-back-btn").onclick = closeReaderIfOpen;
-    $("pdf-sync-btn").onclick = function () { savePdfProgress(true, true); };
+    $("pdf-sync-btn").onclick = toolMenu;
     $("pdf-prev-1").onclick = function () { loadPdfPage(pdfState.page - 1); schedulePdfSave(false); };
     $("pdf-next-1").onclick = function () { if (pdfState.page < pdfState.totalPages) recordReading(true); loadPdfPage(pdfState.page + 1); schedulePdfSave(false); };
     $("pdf-prev-10").onclick = function () { loadPdfPage(pdfState.page - 10); schedulePdfSave(true); };
@@ -2906,6 +2917,205 @@
         });
       });
     };
+  }
+
+  var jumps=[], toolsSerial=0, fontReady="",fontPending="";
+  function toolPane(html,buttons){
+    toolsSerial++;
+    var node=$("reader-tools");
+    node.className="reader-drawer";
+    node.innerHTML='<div class="paper">'+key("exitTool","Volver al libro")+html+'</div>';
+    node.scrollTop=0;
+    $("exitTool").onclick=closeTool;
+    Object.keys(buttons).forEach(function(id){if($(id))$(id).onclick=buttons[id];});
+  }
+  function closeTool(){
+    toolsSerial++;
+    $("reader-tools").className="reader-drawer hidden";
+    if(appState.readerMode==="epub")toggleEpubHud(false);
+    if(appState.readerMode==="pdf")togglePdfHud(false);
+  }
+  function rememberJump(){
+    jumps.push(appState.readerMode==="pdf"?{page:pdfState.page}:{chapter:epubState.chapterIndex,cfi:buildEpubCFI(),fraction:epubState.page/epubState.totalPages});
+    if(jumps.length>20)jumps.shift();
+  }
+  function jumpBack(){
+    var pos=jumps.pop();
+    if(!pos)return;
+    closeTool();
+    if(pos.page){loadPdfPage(pos.page);schedulePdfSave(true);}
+    else loadEpubChapter(pos.chapter,pos.fraction,function(){scheduleEpubSave(true);},pos.cfi);
+  }
+  function toolMenu(){
+    var epub=appState.readerMode==="epub";
+    var html=(jumps.length?key("jump","Deshacer salto",true):"")+
+      row("find","Buscar en el libro","Ir a una frase o palabra")+
+      row("layout","Lectura",epub?"Perfiles, fuentes, alineación y progreso":"Progreso en pantalla")+
+      row("dict","Diccionario","Wikcionario · requiere Wi-Fi")+
+      row("syncNow","Sincronizar","Guardar la posición en BookOrbit");
+    toolPane(html,{jump:jumpBack,layout:readerDesign,find:function(){searchBox("");},dict:function(){dictionary("");},
+      syncNow:function(){closeTool();if(epub)saveEpubProgress(true,true);else savePdfProgress(true,true);}});
+  }
+  function searchBox(q){
+    toolPane(key("menu","Más")+'<label>Buscar en este libro<input class="input" type="search" id="phrase" value="'+esc(q)+'"></label>'+key("look","Buscar",true),{
+      menu:toolMenu,look:function(){var text=$("phrase").value.trim();if(text)searchText(text);}
+    });
+    $("phrase").onkeydown=function(e){if(e.keyCode===13)$("look").onclick();};
+  }
+  function searchText(q){
+    var pdf=appState.readerMode==="pdf",file=(pdf?pdfState:epubState).book.fileId;
+    var results=[],next=0,total=1;
+    function back(){searchBox(q);}
+    function draw(page){
+      var html=key("edit","Otra búsqueda"),buttons={edit:back};
+      if(page>0){html+=key("before","Anterior");buttons.before=function(){draw(page-1);};}
+      if(results.length>(page+1)*4||next<total){html+=key("after","Más resultados");buttons.after=function(){scan(page+1);};}
+      if(!results.length)html+="<p>Sin coincidencias"+(pdf?". Los PDF escaneados pueden no tener texto.":".")+"</p>";
+      if(page>0&&page*4>=results.length)html+="<p>No hay más coincidencias.</p>";
+      results.slice(page*4,page*4+4).forEach(function(hit,i){
+        html+=row("result"+i,hit.label||"Capítulo "+(hit.index+1),hit.snippet);
+        buttons["result"+i]=function(){
+          rememberJump();closeTool();
+          if(pdf){loadPdfPage(hit.index+1);schedulePdfSave(true);}
+          else loadEpubChapter(hit.index,0,function(){scheduleEpubSave(true);},null,null,q);
+        };
+      });
+      toolPane(html,buttons);
+    }
+    function scan(page){
+      if(results.length>=(page+1)*4||next>=total)return draw(page);
+      toolPane(key("stop","Cancelar")+"<p>Buscando «"+esc(q)+"»…</p>",{stop:back});
+      var token=toolsSerial;
+      function step(){
+        if(token!==toolsSerial)return;
+        apiReq("GET","/api/tools?op=find&file="+file+"&start="+next+"&q="+encodeURIComponent(q),null,function(err,data){
+          if(token!==toolsSerial)return;
+          if(err){back();showToast(err);return;}
+          next=data.next;total=data.total;results=results.concat(data.hits);
+          if(next>=total||results.length>=(page+1)*4)draw(page);
+          else setTimeout(step,0);
+        });
+      }
+      step();
+    }
+    scan(0);
+  }
+  function findAnchor(root,q){
+    var walker=document.createTreeWalker(root,4,null,false),node,text="",spans=[];
+    while((node=walker.nextNode())){
+      if(spans.length&&spans[spans.length-1].node.parentNode!==node.parentNode&&/^(P|DIV|H[1-6]|LI)$/.test(node.parentNode.tagName)&&node.parentNode.firstChild===node)text+=" ";
+      spans.push({node:node,start:text.length});
+      text+=node.nodeValue;
+    }
+    var re=q.trim().split(/\s+/).map(function(word){return word.split("").map(function(c){return c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}).join("\\u00ad*");}).join("\\s+");
+    var match=new RegExp(re,"i").exec(text);
+    if(match)for(var j=spans.length-1;j>=0;j--)if(match.index>=spans[j].start)return epubTextPath(root,spans[j].node,match.index-spans[j].start);
+    return "";
+  }
+  function dictionary(word){
+    toolPane('<label>Palabra<input class="input" id="term" value="'+esc(word)+'"></label><p>Se enviará solo esta palabra a Wikcionario.</p>'+key("lookup","Consultar",true)+'<div id="meaning"></div>',{
+      lookup:function(){
+        var v=$("term").value.trim(),serial=++toolsSerial;
+        if(!v)return;
+        $("meaning").textContent="Consultando…";
+        apiReq("GET","/api/tools?op=dictionary&word="+encodeURIComponent(v),null,function(e,defs){
+          if(serial!==toolsSerial)return;
+          $("meaning").innerHTML=e?esc(e):defs.map(function(d){return "<p>"+esc(d)+"</p>";}).join("")||"Sin definición. Prueba el singular o infinitivo.";
+          $("meaning").innerHTML+='<small>Wikcionario · '+esc(v)+' · CC BY-SA 4.0 · es.wiktionary.org/wiki/'+esc(encodeURIComponent(v))+'</small>';
+        });
+      }
+    });
+  }
+  function wordAt(x,y){
+    var zones=["left","center","right"].map(function(side){return $("epub-tap-"+side);});
+    zones.forEach(function(el){el.style.pointerEvents="none";});
+    var range;
+    try{
+      if(document.caretRangeFromPoint)range=document.caretRangeFromPoint(x,y);
+      else if(document.caretPositionFromPoint){var p=document.caretPositionFromPoint(x,y);if(p)range={startContainer:p.offsetNode,startOffset:p.offset};}
+    }finally{zones.forEach(function(el){el.style.pointerEvents="";});}
+    if(!range||range.startContainer.nodeType!==3||!$("epub-columns").contains(range.startContainer))return "";
+    var s=range.startContainer.nodeValue,i=range.startOffset;
+    return (s.slice(0,i).match(/[A-Za-zÀ-ÿ]+$/)||[""])[0]+(s.slice(i).match(/^[A-Za-zÀ-ÿ]+/)||[""])[0];
+  }
+  function holdWord(){
+    var timer=null;
+    function cancel(){clearTimeout(timer);timer=null;}
+    document.addEventListener("touchstart",function(e){
+      cancel();
+      if(appState.readerMode!=="epub"||epubState.hudOpen||!e.target||!/^epub-tap-/.test(e.target.id)||!e.touches||e.touches.length!==1)return;
+      var x=e.touches[0].clientX,y=e.touches[0].clientY;
+      timer=setTimeout(function(){if(appState.readerMode==="epub")dictionary(wordAt(x,y));},620);
+    });
+    ["touchmove","touchend","touchcancel"].forEach(function(name){document.addEventListener(name,cancel);});
+  }
+  function readerDesign(){
+    var epub=appState.readerMode==="epub",prefs=(epub?epubState:pdfState).prefs;
+    var html=key("menu","Más")+(epub?'<h3>Perfil</h3>'+key("day","Día")+key("dark","Noche")+key("easy","Cómodo")+
+      '<h3>Texto</h3>'+key("type","Fuentes")+key("align",prefs.ragged?"A la izquierda":"Justificado")+key("split",prefs.noHyphens?"Sin guiones":"Guiones auto"):"")+'<h3>Progreso</h3>';
+    function apply(refresh){
+      if(epub){applyNight("epub",prefs);saveEpubPrefsAndReflow();}
+      else {apiReq("POST","/api/reader-prefs",prefs,function(){});updatePdfFooter();}
+      if(refresh)readerDesign();else closeTool();
+    }
+    function profile(night,size,line,margin){
+      prefs.night=night;prefs.fontSize=size;prefs.marginX=margin;prefs.lineHeight=line;apply(false);
+    }
+    var actions={menu:toolMenu,day:function(){profile(false,40,1.5,46);},dark:function(){profile(true,42,1.6,48);},easy:function(){profile(false,48,1.75,60);},
+      type:fontMenu,align:function(){prefs.ragged=!prefs.ragged;apply(true);},split:function(){prefs.noHyphens=!prefs.noHyphens;apply(true);}};
+    ["Todo","Porcentaje","Páginas","Tiempo","Nada"].forEach(function(label,i){
+      var value=["","percent","pages","time","none"][i];
+      html+=key("footer"+i,label,(prefs.footer||"")===value);
+      actions["footer"+i]=function(){prefs.footer=value;apply(false);};
+    });
+    toolPane(html,actions);
+  }
+  function footer(mode,pct,page,total,time){
+    var value=((mode==="epub"?epubState:pdfState).prefs||{}).footer;
+    $(mode+"-footer").style.display=value==="none"?"none":"";
+    if(!value)return;
+    $(mode+(mode==="epub"?"-footer-chapter":"-footer-title")).textContent="";
+    $(mode+"-footer-pos").textContent=value==="percent"?pct+"%":value==="pages"?page+"/"+total:value==="time"?(time||"Calculando…"):"";
+  }
+  function fontMenu(){
+    var token=toolsSerial;
+    apiReq("GET","/api/tools?op=fonts",null,function(e,files){
+      if(token!==toolsSerial)return;
+      var choices=["serif","sans","system","mono"].concat((files||[]).map(function(name){return "file:"+name;}));
+      function draw(page){
+        var html=key("design","Lectura"),buttons={design:readerDesign};
+        if(page>0){html+=key("prior","Anterior");buttons.prior=function(){draw(page-1);};}
+        if(choices.length>(page+1)*5){html+=key("more","Siguiente");buttons.more=function(){draw(page+1);};}
+        choices.slice(page*5,page*5+5).forEach(function(f,i){
+          var label={serif:"Libre Baskerville",sans:"Inter",system:"Serif del Kindle",mono:"Monoespaciada"}[f]||f.slice(5);
+          html+=row("font"+i,label,epubState.prefs.fontFamily===f?"Seleccionada":(f.indexOf("file:")===0?"Carpeta fonts":"Integrada"));
+          buttons["font"+i]=function(){epubState.prefs.fontFamily=f;saveEpubPrefsAndReflow();closeTool();};
+        });
+        toolPane(html,buttons);
+      }
+      draw(0);
+    });
+  }
+  function loadFont(f,cols){
+    cols.style.fontFamily=f==="system"?"serif":f==="mono"?"monospace":"";
+    if(f.indexOf("file:")!==0)return;
+    if(fontReady===f){cols.style.fontFamily="UserBookFont, serif";return;}
+    if(fontPending===f)return;
+    fontPending=f;
+    apiReq("GET","/api/tools?op=font&name="+encodeURIComponent(f.slice(5)),null,function(err,data){
+      if(fontPending!==f)return;
+      fontPending="";
+      if(appState.readerMode!=="epub"||epubState.prefs.fontFamily!==f)return;
+      if(err){showToast(err);return;}
+      $("local-font").textContent="@font-face{font-family:UserBookFont;src:url(data:font/"+(/\.otf$/i.test(f)?"otf":"ttf")+";base64,"+data.bytes+")}";
+      fontReady=f;
+      cols.style.fontFamily="UserBookFont, serif";
+      function settle(){
+        if(appState.readerMode==="epub"&&epubState.prefs.fontFamily===f&&epubState.chapterData)layoutEpubColumns(epubState.page/epubState.totalPages,false,epubState.textAnchor||epubAnchorAtPage());
+      }
+      if(document.fonts&&document.fonts.load)document.fonts.load("40px UserBookFont").then(settle,function(){showToast("Fuente incompatible");});
+      else setTimeout(settle,400);
+    });
   }
 
   // ===== BOOTSTRAP =====

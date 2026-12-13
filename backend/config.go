@@ -12,6 +12,9 @@ import (
 )
 
 type ReaderPrefs struct {
+	Footer     string  `json:"footer"`
+	Ragged     bool    `json:"ragged"`
+	NoHyphens  bool    `json:"noHyphens"`
 	Night      bool    `json:"night"`
 	FontFamily string  `json:"fontFamily"` // "serif", "sans", "publisher"
 	FontSize   int     `json:"fontSize"`   // px, e.g. 22

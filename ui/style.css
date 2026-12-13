@@ -1520,3 +1520,13 @@ html, body {
   .paper-row {padding:7px 4px;}
   .paper-foot {margin-top:8px;}
 }
+.reader-panel {max-height:90%;overflow-y:auto;}
+#reader-tools,#ending { z-index:800; }
+#reader-tools .paper-row span { white-space:normal; }
+#reader-tools .paper-row { line-height:1.28; }
+@media(max-width:800px) {
+  .reader-panel {left:8px;right:8px;padding:14px;}
+  .reader-panel .btn,.reader-panel .seg-btn {font-size:19px; padding:10px 12px;}
+  .reader-panel .panel-row {font-size:20px; margin-bottom:10px;}
+  .reader-hud-top .btn {padding:10px 9px;font-size:18px;}
+}

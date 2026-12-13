@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>BookOrbit</title>
   <link rel="stylesheet" href="style.css">
+  <style id="local-font"></style>
 </head>
 <body>
   <div id="toast" class="toast hidden"></div>
 
   <!-- ========== FIXED MOBILE-STYLE APP SHELL (ZERO FLEXBOX) ========== -->
+  <div id="reader-tools" class="reader-drawer hidden"></div>
   <div id="ending" class="reader-drawer hidden"></div>
   <div id="marks-panel" class="reader-drawer hidden">
     <div class="panel-header"><strong>Marcas y subrayados</strong>
@@ -126,7 +128,7 @@
           <button id="epub-night" class="btn btn-outline btn-sm">Noche</button>
           <button id="epub-toc-btn" class="btn btn-outline btn-sm">Índice</button>
           <button id="epub-aa-btn" class="btn btn-outline btn-sm">Aa</button>
-          <button id="epub-sync-btn" class="btn btn-outline btn-sm">Sync</button>
+          <button id="epub-sync-btn" class="btn btn-outline btn-sm">Más</button>
         </div>
       </div>
     </div>
@@ -155,7 +157,7 @@
 
     <div id="epub-aa-panel" class="reader-panel hidden">
       <div class="panel-header">
-        <strong>Tipografía y márgenes</strong>
+        <strong>Texto</strong><button class="btn btn-outline btn-sm" id="design-open">Perfiles y fuentes</button>
         <div class="panel-header-btn"><button id="epub-aa-close" class="btn btn-ghost btn-sm">Listo</button></div>
       </div>
       <div class="panel-row">
@@ -211,7 +213,7 @@
           <button id="pdf-night" class="btn btn-outline btn-sm">Noche</button>
           <button id="pdf-toc-btn" class="btn btn-outline btn-sm hidden">Índice</button>
           <button id="pdf-opt-btn" class="btn btn-outline btn-sm">Vista</button>
-          <button id="pdf-sync-btn" class="btn btn-outline btn-sm">Sync</button>
+          <button id="pdf-sync-btn" class="btn btn-outline btn-sm">Más</button>
         </div>
       </div>
     </div>

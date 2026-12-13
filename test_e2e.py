@@ -164,6 +164,12 @@ def main():
         assert "Capítulo 1" in ch["html"], ch
         print("[PASS] ARMv7 EPUB parser:", em["meta"]["title"], "chapters=", len(em["meta"]["spine"]))
 
+        found = get_json(base + "/api/tools?op=find&file=101&q=sincronizado")
+        assert [x["index"] for x in found["hits"]] == [1], found
+        found = get_json(base + "/api/tools?op=find&file=202&q=Kindle")
+        assert [x["index"] for x in found["hits"]] == [0, 1], found
+        print("[PASS] EPUB and PDF search")
+
         # Verify ARMv7 mutool PDF meta & grayscale PNG render + auto-crop!
         pm = get_json(base + "/api/local/202/pdf/meta")
         assert pm["meta"]["pageCount"] == 2, pm
