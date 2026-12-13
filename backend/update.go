@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const kindleVersion = "v1.5.0"
+const kindleVersion = "v1.6.0"
 const releaseURL = "https://api.github.com/repos/luisyr1/bookorbit-kindle/releases/latest"
 const downloadRoot = "https://github.com/luisyr1/bookorbit-kindle/releases/download/"
 const maxUpdate = 24 << 20

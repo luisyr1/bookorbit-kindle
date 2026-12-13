@@ -1530,3 +1530,14 @@ html, body {
   .reader-panel .panel-row {font-size:20px; margin-bottom:10px;}
   .reader-hud-top .btn {padding:10px 9px;font-size:18px;}
 }
+.month {width:100%; table-layout:fixed;border-collapse:collapse; text-align:center;}
+.month td {border:2px solid #999;height:88px;}
+.month td.active {background:#151515;color:white;}
+.month small {display:block;font-size:.7em;}
+#rate1,#rate2,#rate3,#rate4,#rate5 {min-width:15%;}
+@media(max-height:980px) { .month td {height:54px;} }
+@media(max-height:850px) {
+  .month td {height:42px;font-size:17px;line-height:1.1;}
+  .month th {font-size:17px;}
+  #settings-menu p {font-size:17px;}
+}

@@ -31,7 +31,7 @@ vm.runInNewContext(source.replace(init, `
   apiReq = function(method, url, data, reply) { requests.push({method,url,data,reply}); };
   showToast = function(msg) { notices.push(msg); };
   wireEvents();
-  globalThis.reader = {rankBooks,nextVolume,workForm,checkJobs,readerFullscreen,appState,epubState,runBatch,settingsTools,beginReading,estimate,
+  globalThis.reader = {metrics,catchUp,rankBooks,nextVolume,workForm,checkJobs,readerFullscreen,appState,epubState,runBatch,settingsTools,beginReading,estimate,
     setOfflineIndicator,paragraphMark,recordReading,getReading: function(){return reading;}};
 `), context);
 const r = context.reader;
@@ -222,3 +222,16 @@ const picks=r.rankBooks([{id:1,authors:["Ana"],progress:2}],[
 assert.equal(picks.length,2);
 assert.equal(picks[0].book.id,3);
 console.log("Series gaps, favourites and unread recommendations OK");
+const metrics=r.metrics({date:"2026-01-02",days:{"2026-01-01":{seconds:600,pages:10},"2025-12-31":{seconds:300,pages:5}}},[{date:"2025-12-31"},{date:"2026-01-01"}]);
+assert.equal(metrics.streak,2);
+assert.equal(metrics.month,1);
+assert.equal(metrics.year,1);
+assert.equal(metrics.rate,60);
+r.catchUp();r.catchUp();
+assert.equal(requests.length,1);
+requests.shift().reply(null,{hasAuth:true,pendingSync:2});
+const flush=requests.shift();
+assert.equal(flush.url,"/api/sync/flush");
+flush.reply(null,{pendingSync:0});
+assert.equal(requests.length,0);
+console.log("Calendar, reading speed, goals and deduplicated reconnect sync OK");

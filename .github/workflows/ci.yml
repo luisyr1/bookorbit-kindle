@@ -39,7 +39,7 @@ jobs:
 
   publish-update:
     needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '7f6c4a0d4963871e372191e6f16c70a9be3ee678'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '25a28adfe4762100e33c052c58e63961e3ff4659'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -69,15 +69,15 @@ jobs:
           PY
           python3 kindle/make_scriptlet.py dist/BookOrbit.sh
           python3 kindle/package_update.py
-          export BOOKORBIT_TEST_UPDATE="$PWD/dist/bookorbit-kindle-v1.5.0-update-armhf.zip"
+          export BOOKORBIT_TEST_UPDATE="$PWD/dist/bookorbit-kindle-v1.6.0-update-armhf.zip"
           test -s "$BOOKORBIT_TEST_UPDATE"
           (cd backend && go test -count=1 -run '^TestUpdate$' .)
           git show HEAD:backend/update.go > "$RUNNER_TEMP/current.go"
-          git fetch --depth=1 origin 7f6c4a0d4963871e372191e6f16c70a9be3ee678
+          git fetch --depth=1 origin 25a28adfe4762100e33c052c58e63961e3ff4659
           git show FETCH_HEAD:backend/update.go > backend/update.go
           (cd backend && go test -count=1 -run '^TestUpdate$' .)
           cp "$RUNNER_TEMP/current.go" backend/update.go
-          (cd dist && sha256sum bookorbit-kindle-v1.5.0-update-armhf.zip > SHA256SUMS.txt)
+          (cd dist && sha256sum bookorbit-kindle-v1.6.0-update-armhf.zip > SHA256SUMS.txt)
       - name: Run ARM client with QEMU and host MuPDF
         run: |
           sudo apt-get update -qq
@@ -89,14 +89,14 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          **Actualización por Wi-Fi para BookOrbit Kindle desde 1.2.0**. Abre Ajustes, pulsa Buscar actualización y luego Instalar v1.5.0. Espera la confirmación, sal de BookOrbit y vuelve a abrirlo desde la biblioteca del Kindle.
+          **Actualización por Wi-Fi para BookOrbit Kindle desde 1.2.0**. Abre Ajustes, pulsa Buscar actualización y luego Instalar v1.6.0. Espera la confirmación, sal de BookOrbit y vuelve a abrirlo desde la biblioteca del Kindle.
 
-          Búsqueda en EPUB y PDF con texto, historial de saltos, perfiles, fuentes, guiones, progreso y consulta opcional a Wikcionario.
+          Mi lectura, calendario, racha, objetivos y avisos. Ajustes por secciones y automatizaciones opcionales para sagas y copias locales.
           Validación en Kindle físico pendiente.
 
           Este ZIP conserva los datos y requiere MuPDF y FBInk ya instalados. Para una instalación nueva o desde 1.1.0, utiliza USB. Extrae primero el [paquete completo si es una instalación nueva](https://github.com/luisyr1/bookorbit-kindle/releases/tag/v1.1.0) y después el ZIP de actualización en la raíz del Kindle.
 
-          [Código fuente y licencias](https://github.com/luisyr1/bookorbit-kindle/tree/v1.5.0). El paquete incluye las licencias de Inter y Libre Baskerville. No redistribuye MuPDF ni FBInk.
+          [Código fuente y licencias](https://github.com/luisyr1/bookorbit-kindle/tree/v1.6.0). El paquete incluye las licencias de Inter y Libre Baskerville. No redistribuye MuPDF ni FBInk.
           NOTES
-          gh release create v1.5.0 dist/bookorbit-kindle-v1.5.0-update-armhf.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "BookOrbit Kindle v1.5.0 · Actualización Wi-Fi" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.6.0 dist/bookorbit-kindle-v1.6.0-update-armhf.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "BookOrbit Kindle v1.6.0 · Actualización Wi-Fi" --notes-file "$RUNNER_TEMP/notes.md"
 

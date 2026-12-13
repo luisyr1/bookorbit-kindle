@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -53,7 +54,12 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		week.Seconds += d.Seconds
 		week.Pages += d.Pages
 	}
-	writeJSON(w, 200, map[string]any{"today": days[now.Format(time.DateOnly)], "week": week})
+	var stat syscall.Statfs_t
+	var free uint64
+	if syscall.Statfs(s.state.dataDir, &stat) == nil {
+		free = uint64(stat.Bavail) * uint64(stat.Bsize)
+	}
+	writeJSON(w, 200, map[string]any{"today": days[now.Format(time.DateOnly)], "week": week, "days": days, "date": now.Format(time.DateOnly), "free": free})
 }
 
 func readReadingFile(path string, v any) error {

@@ -146,10 +146,22 @@ MIT — see [LICENSE](LICENSE).
 - Tras dos avances, el pie muestra una estimación del tiempo restante al ritmo actual. **Ajustes** muestra los minutos y avances de hoy y los últimos siete días en este Kindle. Los intervalos de más de cinco minutos sin pasar página se descartan.
 - **Biblioteca → Descargar página** descarga los títulos pendientes de la vista actual, de uno en uno. Mantén BookOrbit abierto hasta que aparezca el resumen.
 - Si no se puede cargar la biblioteca, toca **Reintentar**. El lector renueva las credenciales de sesión antes de caducar cuando es posible. Una sesión revocada o caducada en el servidor requiere volver a iniciar sesión.
-- **Ajustes → Buscar actualización** consulta la última versión estable de GitHub. Pulsa **Instalar** para confirmar y espera a que termine. Sal y vuelve a abrir BookOrbit. El primer salto desde la versión 1.1 requiere USB. No desconectes la alimentación durante la instalación.
+- **Ajustes → Sistema y actualizaciones → Buscar actualización** (hasta la 1.5, directamente en Ajustes) consulta la última versión estable de GitHub. Pulsa **Instalar** para confirmar y espera a que termine. Sal y vuelve a abrir BookOrbit. El primer salto desde la versión 1.1 requiere USB. No desconectes la alimentación durante la instalación.
 
 ### Paquete para actualizar por Wi-Fi
 
 Al preparar una versión, actualiza la constante kindleVersion de backend/update.go y ejecuta el build. El script kindle/package_update.py genera un ZIP adicional en dist con el sufijo -update-armhf.zip. Adjunta ese archivo a la publicación estable con la misma etiqueta de versión, junto al paquete completo. El actualizador requiere el SHA-256 que devuelve GitHub y solo instala el cliente ARM, la interfaz y el lanzador. Conserva los componentes PDF y FBInk existentes. Si cambian las dependencias nativas, utiliza el paquete completo por USB. Las copias anteriores quedan en bookorbit/.previous-*.
 
 Para probar el paquete en un directorio temporal, ejecuta desde backend el test TestUpdate con BOOKORBIT_TEST_UPDATE apuntando al ZIP. BOOKORBIT_TEST_EPUB permite pasar una ruta local al test TestLocalEPUBSample sin incluir el libro en el repositorio.
+
+## Uso de las versiones 1.3 a 1.6
+
+La última versión estable incluye las anteriores. Desde la 1.2.0 se puede instalar directamente por Wi-Fi.
+
+- **Peticiones → Pedir libro** permite escribir los datos a mano o buscar por título, autor o ISBN. Buscar envía la consulta a Open Library. La comprobación de disponibilidad, las solicitudes, las suscripciones y la revisión requieren las funciones y permisos de peticiones del servidor BookOrbit. Confirma la descarga automática por título si la quieres. Se comprueba cada cinco minutos mientras la aplicación está abierta.
+- **Inicio → Descubrir** reúne novedades, deseos y recomendaciones. Estas comparan hasta 36 lecturas recientes con las últimas 36 incorporaciones. Abre **Autor, saga y deseos** desde una ficha para ver otros títulos. Se necesita el nombre y la numeración de la saga para reconocer el siguiente volumen. Puedes editar el título antes de pedir un tomo ausente.
+- **Centro de la página → Más** abre la búsqueda, los perfiles y el progreso. La búsqueda señala la primera coincidencia de cada capítulo EPUB o página PDF con texto. Usa **Deshacer salto** para volver después de usar el índice o una búsqueda. Las fuentes personales se leen de la carpeta fonts del Kindle (TTF y OTF hasta 8 MiB). La separación silábica automática depende del motor del dispositivo.
+- Mantén pulsada una palabra de un EPUB o escríbela en **Más → Diccionario**. Solo al pulsar **Consultar** se envía la palabra a [Wikcionario](https://es.wiktionary.org/). Definiciones abreviadas de sus colaboradores, bajo [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- Al avanzar desde la última página, pulsa **Terminar y valorar → Guardar y cerrar**. Es un registro local por cuenta. No cambia la valoración ni el estado de lectura en el servidor. La opción de continuar la saga también se puede usar por separado.
+- **Ajustes → Mi lectura y avisos** muestra el calendario, la racha y la velocidad aproximada del dispositivo. Objetivos, terminados, valoraciones, deseos y automatizaciones se guardan en este Kindle por cuenta verificada. La racha sigue vigente hasta el final del día siguiente a la última lectura.
+- **Automatizaciones** permite descargar el tomo siguiente de la biblioteca al registrar el final o retirar la copia local si se ha confirmado el progreso final. Ambas opciones se inician desactivadas. Con conexión, la aplicación reintenta los avances pendientes y al arrancar comprueba si hay una actualización en GitHub. La instalación requiere confirmación.

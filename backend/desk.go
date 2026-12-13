@@ -6,18 +6,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Device preferences and pending jobs belong to a verified server/user pair.
 type deskCommand struct {
-	Op              string
-	Scope           string
-	ID, Page, Limit int
-	Query, Key      string
-	Value           json.RawMessage
-	Work            struct {
+	Op                      string
+	Scope                   string
+	ID, Page, Limit, Rating int
+	Revision                uint64
+	Query, Key              string
+	Value                   json.RawMessage
+	Work                    struct {
 		Title    string   `json:"title"`
 		Authors  []string `json:"authors,omitempty"`
 		ISBN     string   `json:"isbn13,omitempty"`
@@ -38,6 +41,8 @@ func (d deskCommand) route() (string, string, any) {
 	}
 	query := fmt.Sprintf("?mediaKind=ebook&page=%d&limit=%d", d.Page, d.Limit)
 	switch d.Op {
+	case "available":
+		return "GET", base + query + "&status=available", nil
 	case "mine":
 		return "GET", base + query, nil
 	case "queue":
@@ -103,13 +108,62 @@ func (s *Server) handleDesk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "Comprueba tu sesión y vuelve a abrir esta sección")
 		return
 	}
-	if d.Op == "desk" || d.Op == "save" || d.Op == "finishedJob" {
+	if d.Op == "desk" || d.Op == "save" || d.Op == "finishedJob" || d.Op == "finish" || d.Op == "retire" {
 		path := filepath.Join(s.state.dataDir, "desk-"+scope+".json")
 		data := map[string]json.RawMessage{}
 		if readReadingFile(path, &data) != nil || data == nil {
 			writeErr(w, 500, "No se pudieron leer las preferencias")
 			return
 		}
+		if d.Op == "finish" || d.Op == "retire" {
+			b, ok := s.state.GetLocalBook(d.ID)
+			if !ok || b.ProgressScope != scope || b.BookID <= 0 || d.Rating < 0 || d.Rating > 5 {
+				writeErr(w, 409, "Comprueba la copia y la cuenta")
+				return
+			}
+			var entries []completedBook
+			if data["completed"] != nil && json.Unmarshal(data["completed"], &entries) != nil {
+				writeErr(w, 500, "No se pudo leer el historial")
+				return
+			}
+			var existing *completedBook
+			for i := range entries {
+				if entries[i].BookID == b.BookID {
+					existing = &entries[i]
+					break
+				}
+			}
+			if d.Op == "retire" {
+				var opts struct{ Cleanup bool }
+				p, found := s.state.GetScopedProgress(scope, b.FileID)
+				if json.Unmarshal(data["auto"], &opts) != nil || !opts.Cleanup || existing == nil || existing.FileID != b.FileID || !existing.Opened.Equal(b.LastOpenedAt) || !existing.Downloaded.Equal(b.DownloadedAt) || !found || !safeToRetire(b, p, d.Revision, s.state.BookFilePath(b.BookID, b.FileID, b.Format)) {
+					writeErr(w, 409, "Se conserva la copia hasta confirmar el progreso")
+					return
+				}
+				if s.epub != nil {
+					s.epub.Evict(b.FileID)
+				}
+				if err := s.state.retireCopy(b, p); err != nil {
+					writeErr(w, 409, "No se pudo retirar la copia")
+					return
+				}
+				writeJSON(w, 200, map[string]bool{"ok": true})
+				return
+			}
+			if existing == nil {
+				entries = append([]completedBook{{BookID: b.BookID, FileID: b.FileID, Title: b.Title, Date: time.Now().Format(time.DateOnly), Rating: d.Rating, Opened: b.LastOpenedAt, Downloaded: b.DownloadedAt}}, entries...)
+			} else {
+				existing.FileID = b.FileID
+				existing.Opened = b.LastOpenedAt
+				existing.Downloaded = b.DownloadedAt
+				if d.Rating != 0 {
+					existing.Rating = d.Rating
+				}
+			}
+			d.Key = "completed"
+			d.Value, _ = json.Marshal(entries)
+		}
+
 		if d.Op == "finishedJob" {
 			var jobs, remaining []int
 			if json.Unmarshal(data["jobs"], &jobs) != nil {
@@ -126,7 +180,12 @@ func (s *Server) handleDesk(w http.ResponseWriter, r *http.Request) {
 		}
 		if d.Op != "desk" {
 			switch d.Key {
-			case "jobs", "wishes", "genres":
+			case "jobs", "wishes", "genres", "goals", "auto":
+			case "completed":
+				if d.Op != "finish" {
+					writeErr(w, 400, "Acción inválida")
+					return
+				}
 			default:
 				writeErr(w, 400, "Ajuste inválido")
 				return
@@ -179,4 +238,36 @@ func (s *Server) publicJSON(r *http.Request, path string, out any) error {
 		return fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(out)
+}
+
+type completedBook struct {
+	Opened     time.Time `json:"opened"`
+	Downloaded time.Time `json:"downloaded"`
+	BookID     int       `json:"id"`
+	FileID     int       `json:"fileId"`
+	Title      string    `json:"title"`
+	Date       string    `json:"date"`
+	Rating     int       `json:"rating"`
+}
+
+func safeToRetire(b *LocalBook, p *LocalProgress, revision uint64, expected string) bool {
+	return b.ProgressScope != "" && b.ProgressScope == p.ProgressScope && p.FileID == b.FileID && p.BookID == b.BookID && b.FilePath == expected && p.Percentage >= 99.9 && !p.Dirty && p.LastSyncedAt != "" && p.Revision == revision && revision > 0
+}
+
+// Recheck under the state lock. Keep progress, annotations and server files intact.
+func (s *StateStore) retireCopy(b *LocalBook, p *LocalProgress) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := keyFor(b.FileID)
+	live := s.state.Books[key]
+	cur := s.state.Progress[progressKey(b.ProgressScope, b.FileID)]
+	if live == nil || cur == nil || live.LastOpenedAt != b.LastOpenedAt || live.DownloadedAt != b.DownloadedAt || !safeToRetire(live, cur, p.Revision, b.FilePath) {
+		return os.ErrInvalid
+	}
+	if err := os.Remove(live.FilePath); err != nil {
+		return err
+	}
+	delete(s.state.Books, key)
+	_ = os.RemoveAll(filepath.Join(s.cacheDir, "pdf", key))
+	return s.saveLocked()
 }
