@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
+FBINK_REF="f562bc15a606524694a6d885bed5d83d03c7eb23"
 mkdir -p "$DIST_DIR/bookorbit/bin" "$DIST_DIR/bookorbit/ui"
 
 if command -v podman >/dev/null 2>&1; then
@@ -19,7 +20,7 @@ echo "==> 1. Building bookorbitd (ARMv7 static for Kindle 5.16.3+ + host binary)
   -v "$ROOT_DIR/backend:/src:Z" \
   -v "$DIST_DIR:/out:Z" \
   -w /src \
-  docker.io/library/golang:1.23-alpine \
+  docker.io/library/golang:1.23.12-alpine \
   sh -c '
     set -e
     apk add --no-cache ca-certificates >/dev/null
@@ -29,7 +30,8 @@ echo "==> 1. Building bookorbitd (ARMv7 static for Kindle 5.16.3+ + host binary)
   '
 
 echo "==> 2. Extracting isolated ARMv7 mutool bundle (for Kindle PDF rendering)..."
-if [ ! -f "$DIST_DIR/bookorbit/bin/mupdf/mutool" ]; then
+if [ ! -f "$DIST_DIR/bookorbit/bin/mupdf/mutool" ] || [ ! -s "$DIST_DIR/bookorbit/bin/mupdf/alpine-packages.txt" ]; then
+  rm -rf "$DIST_DIR/bookorbit/bin/mupdf"
   mkdir -p "$DIST_DIR/bookorbit/bin/mupdf"
   "$CONTAINER_CMD" run --rm --platform linux/arm/v7 \
     -v "$DIST_DIR/bookorbit/bin/mupdf:/out:Z" \
@@ -43,13 +45,17 @@ if [ ! -f "$DIST_DIR/bookorbit/bin/mupdf/mutool" ]; then
         cp -L "$lib" "/out/$(basename "$lib")"
       done
       chmod +x /out/mutool /out/ld-musl-armhf.so.1
+      { cat /etc/alpine-release; apk info -v | sort; } > /out/alpine-packages.txt
     '
 fi
 
 echo "==> 2b. Building static ARMv7 fbink (for Kindle lockscreen book covers)..."
-if [ ! -f "$DIST_DIR/bookorbit/bin/fbink" ]; then
+if [ ! -f "$DIST_DIR/bookorbit/bin/fbink" ] || [ "$(cat "$DIST_DIR/bookorbit/bin/fbink.revision" 2>/dev/null || true)" != "$FBINK_REF" ]; then
   FBINK_TMP="$(mktemp -d)"
-  git clone --depth 1 https://github.com/NiLuJe/FBInk.git "$FBINK_TMP" >/dev/null 2>&1
+  trap 'rm -rf "$FBINK_TMP"' EXIT
+  git -C "$FBINK_TMP" init -q
+  git -C "$FBINK_TMP" fetch -q --depth 1 https://github.com/NiLuJe/FBInk.git "$FBINK_REF"
+  git -C "$FBINK_TMP" checkout -q --detach FETCH_HEAD
   git -C "$FBINK_TMP" submodule update --init --depth 1 font8x8 stb cutef8 qimagescale >/dev/null 2>&1
   "$CONTAINER_CMD" run --rm \
     -v "$FBINK_TMP:/src:Z" \
@@ -66,13 +72,27 @@ if [ ! -f "$DIST_DIR/bookorbit/bin/fbink" ]; then
         -lm -o /out/fbink
       arm-linux-gnueabihf-strip /out/fbink
     '
+  printf '%s\n' "$FBINK_REF" > "$DIST_DIR/bookorbit/bin/fbink.revision"
   rm -rf "$FBINK_TMP"
+  trap - EXIT
 fi
 
 echo "==> 3. Copying UI files..."
 rm -rf "$DIST_DIR/bookorbit/ui"
 cp -r "$ROOT_DIR/ui" "$DIST_DIR/bookorbit/ui"
-date +%s > "$DIST_DIR/bookorbit/ui/.version"
+python3 - "$ROOT_DIR/ui" <<'PY_UI_VERSION' > "$DIST_DIR/bookorbit/ui/.version"
+import hashlib
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+digest = hashlib.sha256()
+for file in sorted(p for p in root.rglob("*") if p.is_file()):
+    digest.update(file.relative_to(root).as_posix().encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(hashlib.sha256(file.read_bytes()).digest())
+print(digest.hexdigest())
+PY_UI_VERSION
 
 echo "==> 4. Generating Kindle scriptlet BookOrbit.sh..."
 python3 "$ROOT_DIR/kindle/make_scriptlet.py" "$DIST_DIR/BookOrbit.sh"

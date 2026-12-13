@@ -1,0 +1,35 @@
+name: Kindle CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b
+        with:
+          go-version: '1.23.12'
+          cache: false
+      - name: Test daemon and cross-compile ARMv7
+        working-directory: backend
+        run: |
+          cp /etc/ssl/certs/ca-certificates.crt cacerts.pem
+          go test -race ./...
+          go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -o "$RUNNER_TEMP/bookorbitd-armhf" .
+      - name: Check reader and installer
+        run: |
+          node --check ui/app.js
+          bash -n build.sh
+          bash -n kindle/install_to_kindle.sh
+          python3 -m py_compile test_e2e.py
+          python3 kindle/make_scriptlet.py "$RUNNER_TEMP/BookOrbit.sh"
+          sh -n "$RUNNER_TEMP/BookOrbit.sh"
