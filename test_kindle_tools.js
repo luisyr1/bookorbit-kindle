@@ -31,7 +31,7 @@ vm.runInNewContext(source.replace(init, `
   apiReq = function(method, url, data, reply) { requests.push({method,url,data,reply}); };
   showToast = function(msg) { notices.push(msg); };
   wireEvents();
-  globalThis.reader = {workForm,checkJobs,readerFullscreen,appState,epubState,runBatch,settingsTools,beginReading,estimate,
+  globalThis.reader = {rankBooks,nextVolume,workForm,checkJobs,readerFullscreen,appState,epubState,runBatch,settingsTools,beginReading,estimate,
     setOfflineIndicator,paragraphMark,recordReading,getReading: function(){return reading;}};
 `), context);
 const r = context.reader;
@@ -213,3 +213,12 @@ assert.equal(auto.data.scope,"user");
 auto.reply(null,{alreadyDownloaded:true});
 assert.equal(requests.shift().data.op,"finishedJob");
 console.log("Duplicate requests and scoped Kindle downloads OK");
+const saga={seriesName:"Saga",seriesIndex:"1"};
+assert.equal(r.nextVolume([{...saga,seriesIndex:3}],saga),null);
+assert.equal(r.nextVolume([{...saga,seriesIndex:2}],saga).seriesIndex,2);
+const picks=r.rankBooks([{id:1,authors:["Ana"],progress:2}],[
+  {id:1,authors:["Ana"]},{id:2,authors:["Ana"]},{id:3,genres:["Aventura"]},{id:4,readStatus:"read",genres:["Aventura"]}
+],["aventura"]);
+assert.equal(picks.length,2);
+assert.equal(picks[0].book.id,3);
+console.log("Series gaps, favourites and unread recommendations OK");

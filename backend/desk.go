@@ -126,7 +126,7 @@ func (s *Server) handleDesk(w http.ResponseWriter, r *http.Request) {
 		}
 		if d.Op != "desk" {
 			switch d.Key {
-			case "jobs":
+			case "jobs", "wishes", "genres":
 			default:
 				writeErr(w, 400, "Ajuste inválido")
 				return

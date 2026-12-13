@@ -82,6 +82,7 @@ type ReadStatusObj struct {
 }
 
 type BookCard struct {
+	Genres          []string       `json:"genres,omitempty"`
 	ID              int            `json:"id"`
 	LibraryID       int            `json:"libraryId,omitempty"`
 	Title           string         `json:"title"`

@@ -249,6 +249,7 @@
   }
 
   function setReaderMode(mode) {
+    if(!mode && $("ending"))$("ending").className="reader-drawer hidden";
     appState.readerMode = mode;
     setupKindleChrome();
   }
@@ -374,6 +375,7 @@
     else if (tab === "collections") loadCollections();
     else if (tab === "downloads") loadDownloads();
     else if (tab === "requests") petitions();
+    else if (tab === "explore") explore();
   }
 
   function flushPendingSync(notify) {
@@ -596,7 +598,7 @@
       html +=
         '<div class="section-head">' +
         '<div class="section-title">' + (data.online ? "Actividad reciente" : "En tu Kindle") + "</div>" +
-        '<div class="section-right"><button id="home-see-all" class="link-btn">Explorar todo →</button></div>' +
+        '<div class="section-right"><button id="home-see-all" class="link-btn">Descubrir</button></div>' +
         "</div>" +
         '<div class="grid-stage' + (cont.length === 0 ? " home-compact" : " home-row-1") + '" id="home-grid"></div>';
 
@@ -605,14 +607,7 @@
       if (cont.length > 0) renderHeroCard();
       renderBookCollection(shownRecent, $("home-grid"), true);
 
-      $("home-see-all").onclick = function () {
-        appState.libLibraryId = 0;
-        appState.libCollectionId = 0;
-        appState.libCollectionName = "";
-        appState.libPage = 0;
-        setActiveTab("library");
-      };
-
+      $("home-see-all").onclick = explore;
       var strip = $("home-lib-strip");
       if (strip) {
         var pills = strip.getElementsByClassName("lib-pill");
@@ -809,7 +804,7 @@
     var content = $("content");
     content.innerHTML = '<div class="state-box"><p>Cargando colecciones...</p></div>';
     apiReq("GET", "/api/collections", null, function (err, data) {
-      if(appState.tab!=="collections")return;
+      if(appState.tab!=="collections"||pageTurn)return;
       if (err) {
         content.innerHTML = '<div class="state-box"><h3>Sin conexión</h3><p>' + esc(err) + "</p></div>";
         return;
@@ -1113,6 +1108,7 @@
 
   function openBookModal(book, autoDownload) {
     appState.detailBook = book;
+    $("book-links").onclick=function(){moreBook(book);};
     if (appState.dlTimer) {
       clearInterval(appState.dlTimer);
       appState.dlTimer = null;
@@ -2007,7 +2003,7 @@
       recordReading(true);
       loadEpubChapter(epubState.chapterIndex + 1, 0, function () { scheduleEpubSave(true); });
     } else {
-      showToast("Fin del libro");
+      endOffer(epubState.book);
       scheduleEpubSave(true);
     }
   }
@@ -2220,7 +2216,7 @@
       loadPdfPage(pdfState.page + 1);
       schedulePdfSave(false);
     } else {
-      showToast("Última página");
+      endOffer(pdfState.book);
       schedulePdfSave(true);
     }
   }
@@ -2304,6 +2300,7 @@
   }
 
   function handlePageForward() {
+    if ($("ending") && $("ending").className === "reader-drawer") return;
     if (scrollByPage(1)) return;
     if (appState.readerMode === "epub") { epubNextPage(); return; }
     if (appState.readerMode === "pdf") { pdfNextPage(); return; }
@@ -2319,6 +2316,7 @@
   }
 
   function handlePageBack() {
+    if ($("ending") && $("ending").className === "reader-drawer") return;
     if (scrollByPage(-1)) return;
     if (appState.readerMode === "epub") { epubPrevPage(); return; }
     if (appState.readerMode === "pdf") { pdfPrevPage(); return; }
@@ -2685,7 +2683,12 @@
         sheet(h,buttons);
       },edit);
     }};
-    sheet(html,actions);
+    actions.wish=function(){
+      var b=current();
+      if(!b.title)return showToast("Falta el título");
+      wishChange(b,false,back);
+    };
+    sheet(html+key("wish","Guardar en deseos"),actions);
     if(work.language!==undefined)$("lang").value=work.language;
     if(work.preferredFormats)$("fmt").value=work.preferredFormats[0];
   }
@@ -2727,6 +2730,182 @@
       }
       scan(1);
     });
+  }
+
+  function explore(){
+    catalogSerial++;
+    sheetID++; pageTurn=null;
+    appState.tab="explore";
+    $("topbar-title").textContent="Descubrir";
+    updateViewModeButton();
+    withDesk(exploreMenu);
+  }
+  function exploreMenu(){
+    var items=desk.data.wishes||[], fav=desk.data.genres||[];
+    sheet(row("news","Novedades","Últimos libros de la biblioteca")+
+      row("forYou","Para ti","Según tus lecturas y géneros favoritos")+
+      row("wish","Lista de deseos",items.length+" guardados en este Kindle")+
+      row("genres","Géneros favoritos",fav.join(", ")||"Elige tus preferencias")+
+      row("external","Buscar y pedir","Por título, autor o ISBN"),{
+      news:function(){catalogList("Novedades","","",1,exploreMenu);},
+      forYou:recommend, wish:function(){wishList(1);},external:function(){findWork("");},
+      genres:function(){
+        sheet(key("back","Volver")+'<label>Géneros separados por comas<input id="fav" class="input" value="'+esc(fav.join(", "))+'"></label>'+key("save","Guardar",true),{
+          back:exploreMenu,save:function(){saveDesk("genres",$("fav").value.split(",").map(function(x){return x.trim();}).filter(Boolean),exploreMenu);}
+        });
+      }
+    });
+  }
+  function wishKey(b){return [b.title,(b.authors||[])[0]||""].join("|").toLowerCase().trim();}
+  function wishChange(b,remove,back){
+    var items=desk.data.wishes||[], remaining=items.filter(function(w){return wishKey(w)!==wishKey(b);});
+    if(!remove)remaining.unshift({title:b.title,id:b.localOnly?0:b.id,authors:b.authors,isbn13:b.isbn13,language:b.language,preferredFormats:b.preferredFormats});
+    saveDesk("wishes",remaining,function(){showToast(remove?"Quitado de deseos":"Guardado en deseos");back();});
+  }
+  function wishList(p){
+    var list=desk.data.wishes||[];
+    var html=key("back","Descubrir")+key("add","Añadir",true),actions={back:exploreMenu,add:function(){findWork("");}};
+    if(!list.length)html+="<p>Guarda libros desde su ficha o desde una búsqueda.</p>";
+    list.slice((p-1)*4,p*4).forEach(function(b,i){
+      html+=row("w"+i,b.title,(b.authors||[]).join(", "));
+      actions["w"+i]=function(){
+        function back(){wishList(p);}
+        sheet(key("back","Volver")+"<h3>"+esc(b.title)+"</h3><p>"+esc((b.authors||[]).join(", "))+"</p>"+key("open",b.id?"Ver libro":"Pedir libro",true)+key("drop","Quitar de deseos"),{
+          back:back,open:function(){if(b.id)bookByID(b.id);else workForm(b,back);},drop:function(){wishChange(b,true,function(){wishList(1);});}
+        });
+      };
+    });
+    pages(html,actions,p,list.length,wishList,4);
+  }
+  function catalog(q,sort,page,size,cb){
+    var token=sheetID;
+    apiReq("GET","/api/library?sort="+sort+"&dir=desc&size="+size+"&page="+page+"&q="+encodeURIComponent(q),null,function(err,data){
+      if(token===sheetID)cb(err,data);
+    });
+  }
+  function catalogList(title,kind,q,p,back,book){
+    sheet(key("back","Volver")+"<p>Buscando…</p>",{back:back});
+    function render(items,total){
+      var html=key("back","Volver"), actions={back:back};
+      if(kind){
+        html+=key("external","Buscar fuera");
+        actions.external=function(){findWork(q);};
+      }
+      html+="<h3>"+esc(title)+"</h3>";
+      if(!total)html+="<p>Sin coincidencias en la biblioteca.</p>";
+      if(kind==="series"&&book&&book.seriesIndex!=null&&!nextVolume(items,book)){
+        var wanted=Number(book.seriesIndex)+1;
+        if(isFinite(wanted)){
+          html+=key("next","Pedir tomo "+wanted,true);
+          actions.next=function(){workForm({title:q+" "+wanted,authors:book.authors},back);};
+        }
+      }
+      if(kind)items=items.slice((p-1)*4,p*4);
+      items.forEach(function(b,i){
+        html+=row("cat"+i,(kind==="series"&&b.seriesIndex!=null?b.seriesIndex+" · ":"")+b.title,(b.authors||[]).join(", ")+(b.downloaded?" · En el Kindle":""));
+        actions["cat"+i]=function(){openBookModal(b);};
+      });
+      pages(html,actions,p,total,function(n){catalogList(title,kind,q,n,back,book);},4);
+    }
+    function failed(){sheet(key("back","Volver")+"<p>No se pudo consultar la biblioteca.</p>",{back:back});}
+    if(!kind)catalog("","addedAt",p-1,4,function(e,data){if(e)failed();else render(data.items||[],data.total);});
+    else related(kind,q,function(items){if(!items)failed();else render(items,items.length);});
+  }
+  function related(kind,q,cb){
+    var matches=[],target=q.toLowerCase();
+    function scan(n){
+      catalog(q,"title",n,36,function(err,data){
+        if(err||!data.online)return cb(null);
+        (data.items||[]).forEach(function(b){
+          var fields=kind==="series"?[b.seriesName]:(b.authors||[]);
+          if(fields.some(function(f){return f&&f.toLowerCase()===target;}))matches.push(b);
+        });
+        if((n+1)*36<data.total)return scan(n+1);
+        if(kind==="series")matches.sort(function(a,b){return Number(a.seriesIndex)-Number(b.seriesIndex);});
+        cb(matches);
+      });
+    }
+    scan(0);
+  }
+  function nextVolume(items,b){
+    if(!b.seriesName||b.seriesIndex==null)return null;
+    return items.filter(function(item){return item.seriesName&&item.seriesName.toLowerCase()===b.seriesName.toLowerCase()&&Number(item.seriesIndex)===Number(b.seriesIndex)+1;})[0]||null;
+  }
+  function rankBooks(read,books,fav){
+    var weights={},seen={};
+    function weight(name,n){var k=":"+name.toLowerCase();weights[k]=(weights[k]||0)+n;}
+    fav.forEach(function(g){weight(g,5);});
+    read.forEach(function(b){
+      if(!b.progress&&b.readStatus!=="read")return;
+      seen[b.id]=true;
+      (b.genres||[]).forEach(function(g){weight(g,1);});
+      (b.authors||[]).forEach(function(a){weight("@"+a,2);});
+    });
+    return books.filter(function(b){return !seen[b.id]&&!b.progress&&b.readStatus!=="read";}).map(function(b){
+      var score=0,why=[];
+      (b.genres||[]).concat((b.authors||[]).map(function(a){return "@"+a;})).forEach(function(k){
+        var points=weights[":"+k.toLowerCase()];
+        if(points){score+=points;why.push(k.replace(/^@/,""));}
+      });
+      return {book:b,score:score,why:why};
+    }).filter(function(x){return x.score>0;}).sort(function(a,b){return b.score-a.score;});
+  }
+  function recommend(){
+    sheet(key("back","Volver")+"<p>Comparando lecturas…</p>",{back:exploreMenu});
+    catalog("","lastReadAt",0,36,function(e,history){
+      if(e||!history.online){exploreMenu();showToast("Hace falta conexión");return;}
+      catalog("","addedAt",0,36,function(err,recent){
+        if(err){exploreMenu();showToast(err);return;}
+        var picks=rankBooks(history.items||[],recent.items||[],desk.data.genres||[]);
+        function draw(p){
+          var html=key("back","Volver")+"<h3>Para ti · entre las últimas novedades</h3>",actions={back:exploreMenu};
+          if(!picks.length)html+="<p>Aún no hay coincidencias. Añade géneros favoritos o consulta Novedades.</p>";
+          picks.slice((p-1)*4,p*4).forEach(function(x,i){
+            html+=row("pick"+i,x.book.title,"Por "+x.why.join(", "));actions["pick"+i]=function(){openBookModal(x.book);};
+          });
+          pages(html,actions,p,picks.length,draw,4);
+        }
+        draw(1);
+      });
+    });
+  }
+  function moreBook(b){
+    closeBookModal();
+    catalogSerial++;
+    appState.tab="explore";
+    withDesk(function(){
+      var html=key("back","Volver")+"<h3>"+esc(b.title)+"</h3>",actions={back:function(){exploreMenu();openBookModal(b);}};
+      if(b.seriesName){
+        html+=row("saga","Ver saga",b.seriesName);
+        actions.saga=function(){catalogList(b.seriesName,"series",b.seriesName,1,exploreMenu,b);};
+      }
+      (b.authors||[]).forEach(function(name,i){
+        html+=row("author"+i,name,"Ver libros del autor");
+        actions["author"+i]=function(){catalogList(name,"author",name,1,exploreMenu);};
+      });
+      var saved=(desk.data.wishes||[]).some(function(w){return wishKey(w)===wishKey(b);});
+      actions.wish=function(){wishChange(b,saved,exploreMenu);};
+      sheet(html+key("wish",saved?"Quitar de deseos":"Guardar en deseos"),actions);
+    });
+  }
+  function endOffer(b){
+    if(!b||!b.seriesName){showToast("Fin del libro");return;}
+    var panel=$("ending");
+    panel.className="reader-drawer";
+    panel.innerHTML='<div class="paper"><h3>Fin del libro</h3>'+row("continueSaga","Continuar saga",b.seriesName)+key("stay","Volver al libro")+'</div>';
+    $("stay").onclick=function(){panel.className="reader-drawer hidden";};
+    $("continueSaga").onclick=function(){
+      panel.className="reader-drawer hidden";
+      appState.tab="explore";
+      closeReaderIfOpen();
+      withDesk(function(){
+        related("series",b.seriesName,function(items){
+          var next=nextVolume(items||[],b);
+          if(next){exploreMenu();openBookModal(next);}
+          else catalogList(b.seriesName,"series",b.seriesName,1,exploreMenu,b);
+        });
+      });
+    };
   }
 
   // ===== BOOTSTRAP =====

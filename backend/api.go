@@ -30,6 +30,7 @@ type Server struct {
 }
 
 type EnrichedBook struct {
+	Genres           []string      `json:"genres,omitempty"`
 	LocalOnly        bool          `json:"localOnly,omitempty"`
 	CanAdoptProgress bool          `json:"canAdoptProgress,omitempty"`
 	ID               int           `json:"id"`
@@ -65,6 +66,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 func (s *Server) enrichCard(card BookCard) EnrichedBook {
 	eb := EnrichedBook{
 		ID:          card.ID,
+		Genres:      card.Genres,
 		Title:       card.Title,
 		Authors:     card.Authors,
 		SeriesName:  card.SeriesName,
