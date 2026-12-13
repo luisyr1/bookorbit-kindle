@@ -1138,7 +1138,7 @@ func (s *Server) handleLocalBookRoutes(w http.ResponseWriter, r *http.Request) {
 			if qc := r.URL.Query().Get("crop"); qc != "" {
 				crop = (qc == "1" || qc == "true")
 			}
-			pngBytes, err := s.pdf.RenderPage(fileID, lb.FilePath, pg, dpi, crop)
+			pngBytes, err := s.pdf.renderPageContext(r.Context(), fileID, lb.FilePath, pg, dpi, crop)
 			if err != nil {
 				writeErr(w, 500, err.Error())
 				return
