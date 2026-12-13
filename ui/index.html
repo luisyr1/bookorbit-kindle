@@ -66,7 +66,7 @@
   <!-- ========== BOOK DETAIL BOTTOM SHEET ========== -->
   <div id="detail-modal" class="modal hidden">
     <div class="modal-backdrop" id="detail-backdrop"></div>
-    <div class="modal-sheet">
+    <div id="detail-sheet" class="modal-sheet">
       <div class="sheet-handle"></div>
       <div class="detail-top">
         <div class="detail-cover-cell">
@@ -89,8 +89,12 @@
         <div id="detail-dl-text" class="dl-text">Descargando...</div>
       </div>
       <div class="detail-actions">
-        <button id="detail-primary-btn" class="btn btn-primary btn-lg btn-block">Descargar y leer</button>
-        <button id="detail-adopt-btn" class="btn btn-outline btn-sm hidden">Vincular progreso</button>
+        <div class="detail-main-actions">
+          <div><button id="detail-primary-btn" class="btn btn-primary btn-lg btn-block">Descargar y leer</button></div>
+          <div class="detail-link-cell">
+            <button id="detail-adopt-btn" class="btn btn-outline btn-sm hidden">Vincular progreso</button>
+          </div>
+        </div>
         <div class="detail-sub-actions">
           <div class="detail-sub-left">
             <button id="detail-read-btn" class="btn btn-outline btn-sm">✓ Marcar leído</button>
@@ -108,14 +112,16 @@
   <!-- ========== EPUB READER VIEW ========== -->
   <div id="epub-view" class="reader-shell hidden">
     <div id="epub-hud-top" class="reader-hud-top hidden">
-      <div class="hud-left-cell"><button id="epub-back-btn" class="btn btn-ghost btn-sm">← Volver</button></div>
-      <div id="epub-hud-title" class="hud-title"></div>
-      <div class="hud-actions">
-        <button id="epub-marks" class="btn btn-outline btn-sm">Marcas</button>
-        <button id="epub-night" class="btn btn-outline btn-sm">Noche</button>
-        <button id="epub-toc-btn" class="btn btn-outline btn-sm">Índice</button>
-        <button id="epub-aa-btn" class="btn btn-outline btn-sm">Aa</button>
-        <button id="epub-sync-btn" class="btn btn-outline btn-sm">Sync</button>
+      <div class="reader-hud-row">
+        <div class="hud-left-cell"><button id="epub-back-btn" class="btn btn-outline btn-sm reader-back"><svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M15 4L7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Volver</button></div>
+        <div id="epub-hud-title" class="hud-title"></div>
+        <div class="hud-actions">
+          <button id="epub-marks" class="btn btn-outline btn-sm">Marcas</button>
+          <button id="epub-night" class="btn btn-outline btn-sm">Noche</button>
+          <button id="epub-toc-btn" class="btn btn-outline btn-sm">Índice</button>
+          <button id="epub-aa-btn" class="btn btn-outline btn-sm">Aa</button>
+          <button id="epub-sync-btn" class="btn btn-outline btn-sm">Sync</button>
+        </div>
       </div>
     </div>
 
@@ -191,14 +197,16 @@
   <!-- ========== PDF READER VIEW ========== -->
   <div id="pdf-view" class="reader-shell hidden">
     <div id="pdf-hud-top" class="reader-hud-top hidden">
-      <div class="hud-left-cell"><button id="pdf-back-btn" class="btn btn-ghost btn-sm">← Volver</button></div>
-      <div id="pdf-hud-title" class="hud-title"></div>
-      <div class="hud-actions">
-        <button id="pdf-marks" class="btn btn-outline btn-sm">Marcas</button>
-        <button id="pdf-night" class="btn btn-outline btn-sm">Noche</button>
-        <button id="pdf-toc-btn" class="btn btn-outline btn-sm hidden">Índice</button>
-        <button id="pdf-opt-btn" class="btn btn-outline btn-sm">Vista</button>
-        <button id="pdf-sync-btn" class="btn btn-outline btn-sm">Sync</button>
+      <div class="reader-hud-row">
+        <div class="hud-left-cell"><button id="pdf-back-btn" class="btn btn-outline btn-sm reader-back"><svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M15 4L7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Volver</button></div>
+        <div id="pdf-hud-title" class="hud-title"></div>
+        <div class="hud-actions">
+          <button id="pdf-marks" class="btn btn-outline btn-sm">Marcas</button>
+          <button id="pdf-night" class="btn btn-outline btn-sm">Noche</button>
+          <button id="pdf-toc-btn" class="btn btn-outline btn-sm hidden">Índice</button>
+          <button id="pdf-opt-btn" class="btn btn-outline btn-sm">Vista</button>
+          <button id="pdf-sync-btn" class="btn btn-outline btn-sm">Sync</button>
+        </div>
       </div>
     </div>
 

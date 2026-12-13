@@ -194,7 +194,9 @@ html, body {
   background: #ffffff;
 }
 
-.content.scrollable {
+.content.scrollable, .reader-drawer, .modal-sheet, .detail-desc {
+  touch-action: pan-y;
+  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -268,6 +270,10 @@ html, body {
 }
 
 /* ===== Buttons & Inputs (Generous 300 PPI Touch Targets) ===== */
+/* Mesquite paints a rectangular focus ring around rounded touch controls. */
+.touch-controls button:focus { outline: none; }
+.touch-controls button { -webkit-appearance: none; }
+
 .btn {
   display: inline-block;
   font-family: "Inter", sans-serif;
@@ -931,6 +937,25 @@ html, body {
 }
 
 /* ===== Settings / Auth ===== */
+#cfg-account-toggle { margin-bottom: 12px; }
+#cfg-status { word-wrap: break-word; }
+/* Tables work in Mesquite versions without modern grid or flex support. */
+.update-row, .system-actions { display: table; width: 100%; }
+.update-row { padding-bottom: 18px; border-bottom: 2px solid #bbb; }
+.update-row > div, .system-actions > div { display: table-cell; vertical-align: middle; }
+.update-action { width: 1%; white-space: nowrap; padding-left: 18px; }
+#update-status { font-size: 23px; word-wrap: break-word; }
+.system-actions { margin-top: 18px; table-layout: fixed; }
+.system-actions > div { padding: 0 6px; }
+.system-actions > div:first-child { padding-left: 0; }
+.system-actions > div:last-child { padding-right: 0; }
+.system-actions .btn { padding: 12px 4px; }
+@media (max-width: 990px) {
+  .system-actions { display: block; font-size: 0; }
+  .system-actions > div { display: inline-block; width: 50%; padding: 6px; }
+  .system-actions > div:nth-child(odd) { padding-left: 0; }
+  .system-actions > div:nth-child(even) { padding-right: 0; }
+}
 .settings-card {
   border: 2.5px solid #000000;
   border-radius: 20px;
@@ -1115,6 +1140,14 @@ html, body {
 .dl-box { margin-bottom: 20px; }
 .dl-text { font-size: 22px; font-weight: 700; margin-top: 8px; }
 
+.detail-main-actions {
+  display: table;
+  width: 100%;
+}
+.detail-main-actions > div { display: table-cell; vertical-align: middle; }
+.detail-link-cell { width: 1px; white-space: nowrap; }
+#detail-adopt-btn { margin-left: 16px; }
+
 .detail-sub-actions {
   display: table;
   width: 100%;
@@ -1196,8 +1229,8 @@ html, body {
 }
 
 .tap-left { left: 0; width: 26%; }
-.tap-center { left: 26%; width: 22%; }
-.tap-right { left: 48%; right: 0; }
+.tap-center { left: 26%; width: 30%; }
+.tap-right { left: 56%; right: 0; }
 
 .reader-footer {
   position: absolute;
@@ -1233,20 +1266,24 @@ html, body {
   width: 340px;
 }
 
+/* Keep the border outside the table on Mesquite's older WebKit. */
 .reader-hud-top {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   width: 100%;
-  display: table;
+  display: block;
   background: #ffffff;
   border-bottom: 3px solid #000000;
   padding: 16px 24px;
   z-index: 640;
 }
 
-.hud-left-cell { display: table-cell; vertical-align: middle; width: 170px; }
+.reader-hud-row { display: table; width: 100%; }
+.hud-left-cell { display: table-cell; vertical-align: middle; width: 1%; white-space: nowrap; }
+.reader-back { white-space: nowrap; padding-left: 12px; padding-right: 20px; }
+.reader-back svg { vertical-align: middle; margin: -3px 6px 0 0; }
 .hud-title {
   display: table-cell;
   vertical-align: middle;
@@ -1262,6 +1299,12 @@ html, body {
 }
 .hud-actions { display: table-cell; vertical-align: middle; text-align: right; white-space: nowrap; width: 340px; }
 .hud-actions .btn { margin-left: 10px; }
+@media (max-width: 960px) {
+  .reader-hud-top { padding: 12px; }
+  .reader-hud-top .hud-title { display: none; }
+  .reader-hud-top .btn { padding: 12px 10px; font-size: 20px; }
+  .hud-actions .btn { margin-left: 3px; }
+}
 
 .reader-hud-bottom {
   position: absolute;

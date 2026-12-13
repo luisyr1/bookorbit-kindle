@@ -173,6 +173,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		cfg := s.cfg.Get()
 		writeJSON(w, 200, map[string]any{
+			"version":     kindleVersion,
 			"serverUrl":   cfg.ServerURL,
 			"authMode":    cfg.AuthMode,
 			"username":    cfg.Username,

@@ -51,7 +51,7 @@ Designed as a clean, cover-first alternative to KOReader — inspired by BookOrb
 
 ### Option 1: Prebuilt Binary (Recommended — No Build Needed)
 
-1. Download **`bookorbit-kindle-v1.1.0-armhf.zip`** (or the latest release) from the [Releases page](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
+1. Download **`bookorbit-kindle-v1.1.0-armhf.zip`** from the [full installation release](https://github.com/luisyr1/bookorbit-kindle/releases/tag/v1.1.0). For a clean installation, apply the latest update ZIP over this base before launching. The update ZIP alone does not include MuPDF or FBInk.
 2. Connect your Kindle to your computer via USB.
 3. Extract the ZIP **directly into the root folder of your Kindle** so that:
    - `documents/BookOrbit.sh` goes inside your Kindle's existing `documents/` folder
@@ -91,7 +91,7 @@ cd bookorbit-kindle
 ## Guía rápida en español
 
 1. Necesitas un **Kindle con jailbreak** en firmware **5.16.3 o superior (`armhf`)** con soporte de *scriptlets* y Mesquite (por ejemplo AdBreak / WinterBreak + Hotfix).
-2. Descarga **`bookorbit-kindle-v1.1.0-armhf.zip`** (o la última versión) desde [Releases](https://github.com/luisyr1/bookorbit-kindle/releases/latest).
+2. Descarga **`bookorbit-kindle-v1.1.0-armhf.zip`** desde la [versión completa](https://github.com/luisyr1/bookorbit-kindle/releases/tag/v1.1.0). Para una instalación nueva, extrae primero la versión completa y luego el [ZIP de actualización](https://github.com/luisyr1/bookorbit-kindle/releases/latest) en la misma raíz. El segundo ZIP requiere los componentes PDF y FBInk del primero.
 3. Conecta tu Kindle por USB y **descomprime el ZIP directamente en la raíz del Kindle** (para que queden `documents/BookOrbit.sh` y la carpeta `bookorbit/` en la raíz).
 4. Expulsa el Kindle de forma segura y abre **BookOrbit** directamente desde tu biblioteca. En el primer arranque introduce la URL de tu servidor BookOrbit e inicia sesión con tu usuario/contraseña o con una API Key (`bok_...`).
 

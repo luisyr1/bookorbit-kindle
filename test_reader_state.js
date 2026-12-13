@@ -15,7 +15,7 @@ vm.runInNewContext(source.replace(init, `
   showToast = function(msg) { notices.push(msg); };
   setActiveTab = updateSyncBadge = function() {};
   appState.tab = "downloads";
-  globalThis.reader = {openPdfReader, closePdfReader, pdfState, flushPendingSync};
+  globalThis.reader = {setupKindleChrome,appState,epubState,openEpubReader,openPdfReader, closePdfReader, pdfState, flushPendingSync};
 `), context);
 const reader = context.reader;
 reader.pdfState.meta = {pageCount: 90};
@@ -38,3 +38,49 @@ reader.flushPendingSync(true);
 requests.shift().reply(null, {pendingSync: 0, syncedCount: 0});
 assert.match(notices.pop(), /Todo sincronizado/);
 console.log("PDF open/close, delayed responses and sync notices OK");
+
+const listeners = {};
+let closeHandling;
+context.window.kindle = {
+  chrome: {isDecanterChromeEnabled: true},
+  messaging: {
+    receiveMessage(name, callback) {
+      assert.ok(!listeners[name], "only register each Kindle handler once");
+      listeners[name] = callback;
+    },
+    sendMessage(target, event, config) {
+      assert.equal(target, "com.lab126.chromebar");
+      assert.equal(event, "configureChrome");
+      closeHandling = config.topNavBar.buttons.find(b => b.id === "KPP_CLOSE").handling;
+    }
+  }
+};
+reader.setupKindleChrome();
+assert.equal(closeHandling, "system");
+const press = listeners.searchBarButtonSelected;
+for (const mode of ["epub", "pdf"]) {
+  const state = mode === "epub" ? reader.epubState : reader.pdfState;
+  const open = mode === "epub" ? reader.openEpubReader : reader.openPdfReader;
+  open({id: 5, fileId: 7});
+  const meta = requests.shift();
+  assert.equal(closeHandling, "notifyApp");
+  reader.setupKindleChrome();
+  press("searchBarButtonSelected", "KPP_MORE");
+  assert.equal(reader.appState.readerMode, mode);
+  state.meta = {};
+  if (mode === "epub") state.chapterData = {startPct:0, endPct:20};
+  else { state.page = 17; state.totalPages = 50; }
+  press("searchBarButtonSelected", mode === "pdf" ? {id:"KPP_CLOSE"} : "KPP_CLOSE");
+  const save = requests.shift();
+  assert.equal(save.url, "/api/sync/progress?sync=1");
+  assert.equal(save.data.fileId, 7);
+  assert.equal(save.data.format, mode);
+  if (mode === "pdf") assert.equal(save.data.page,17);
+  assert.equal(reader.appState.readerMode,null);
+  assert.equal(reader.appState.tab,"downloads");
+  assert.equal(closeHandling,"system");
+  press("searchBarButtonSelected","KPP_CLOSE");
+  meta.reply("late response");
+  assert.equal(requests.length,0);
+}
+console.log("Kindle X returns to BookOrbit with progress saved, then restores system close");

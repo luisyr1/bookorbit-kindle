@@ -173,9 +173,23 @@
 
   // ===== Kindle Mesquite Chrome Integration =====
 
+  var chromeListeners = null;
+
+  function handleKindleButton(event, button) {
+    var id = button && (button.id || button.buttonId || button);
+    // Outside a book the system handles X. Ignore any late duplicate events.
+    if (id === "KPP_CLOSE" && appState.readerMode) closeReaderIfOpen();
+  }
+
   function setupKindleChrome() {
     if (!window.kindle || !window.kindle.messaging) return;
     try {
+      var bridge = window.kindle.messaging;
+      if (chromeListeners !== bridge && typeof bridge.receiveMessage === "function") {
+        bridge.receiveMessage("searchBarButtonSelected", handleKindleButton);
+        bridge.receiveMessage("systemMenuItemSelected", handleKindleMenu);
+        chromeListeners = bridge;
+      }
       var systemMenu = {
         clientParams: {
           profile: {
@@ -199,7 +213,7 @@
             title: "BookOrbit",
             buttons: [
               { id: "KPP_MORE", state: "enabled", handling: "system" },
-              { id: "KPP_CLOSE", state: "enabled", handling: "system" }
+              { id: "KPP_CLOSE", state: "enabled", handling: appState.readerMode && chromeListeners === bridge ? "notifyApp" : "system" }
             ]
           },
           systemMenu: systemMenu
@@ -219,17 +233,24 @@
         });
       }
 
-      window.kindle.messaging.receiveMessage("systemMenuItemSelected", function (evt, id) {
-        if (id === "BO_SYNC") {
-          flushPendingSync(true);
-        } else if (id === "BO_SETTINGS") {
-          closeReaderIfOpen();
-          renderSettingsView();
-        } else if (id === "BO_EXIT") {
-          apiReq("POST", "/api/system/exit", {}, function () {});
-        }
-      });
     } catch (e) {}
+  }
+
+  function handleKindleMenu(evt, id) {
+    if (id === "BO_SYNC") {
+      flushPendingSync(true);
+    } else if (id === "BO_SETTINGS") {
+      closeReaderIfOpen();
+      renderSettingsView();
+    } else if (id === "BO_EXIT") {
+      closeReaderIfOpen();
+      apiReq("POST", "/api/system/exit", {}, function () {});
+    }
+  }
+
+  function setReaderMode(mode) {
+    appState.readerMode = mode;
+    setupKindleChrome();
   }
 
   if (window.kindle && window.kindle.appmgr) {
@@ -335,6 +356,7 @@
 
   function setActiveTab(tab) {
     appState.tab = tab;
+    $("content").scrollTop = 0;
     $("content").className = "content";
     var titles = { home: "BookOrbit", library: "Biblioteca", collections: "Colecciones", downloads: "En tu Kindle" };
     $("topbar-title").textContent = titles[tab] || "BookOrbit";
@@ -896,7 +918,9 @@
 
   // ===== SETTINGS & AUTH VIEW =====
 
+  var settingsRequest = 0;
   function renderSettingsView() {
+    var request = ++settingsRequest;
     appState.tab = "settings";
     $("topbar-title").textContent = "Ajustes";
     updateViewModeButton();
@@ -909,6 +933,7 @@
     content.innerHTML = '<div class="state-box"><p>Cargando configuración...</p></div>';
 
     apiReq("GET", "/api/config", null, function (err, cfg) {
+      if (request !== settingsRequest || appState.tab !== "settings") return;
       if (err) {
         content.innerHTML = '<div class="state-box"><h3>Error</h3><p>' + esc(err) + "</p></div>";
         return;
@@ -924,6 +949,8 @@
         '<div class="settings-card">' +
         "<h2>Servidor BookOrbit</h2>" +
         '<div class="status-line" id="cfg-status">' + connText + "</div>" +
+        (connected ? '<button id="cfg-account-toggle" class="btn btn-outline btn-sm" aria-controls="cfg-account" aria-expanded="false">Editar conexión</button>' : "") +
+        '<div id="cfg-account" class="' + (connected ? "hidden" : "") + '">' +
         '<div class="field"><label>URL del servidor</label><input id="cfg-url" class="input" type="url" value="' + esc(cfg.serverUrl || "") + '" placeholder="https://bookorbit.example.com"></div>' +
         '<div class="auth-tabs">' +
         '<div class="auth-tab-cell"><button id="mode-pass-btn" class="btn btn-sm btn-block ' + (mode === "password" ? "btn-primary" : "btn-outline") + '">Usuario y contraseña</button></div>' +
@@ -938,7 +965,7 @@
         '<div class="field"><label>API Key de BookOrbit</label><input id="cfg-key" class="input" type="text" placeholder="bok_..."></div>' +
         '<button id="btn-save-key" class="btn btn-primary btn-block">Guardar API Key y probar</button>' +
         "</div>" +
-        "</div>" +
+        "</div></div>" +
 
         '<div class="settings-card">' +
         "<h2>Portada en pantalla de bloqueo</h2>" +
@@ -958,16 +985,26 @@
         "<h2>Lectura en este Kindle</h2>" +
         '<p id="reading-stats"></p></div><div class="settings-card">' +
         "<h2>Sincronización y sistema</h2>" +
-        '<button id="check-update" class="btn btn-outline btn-sm">Buscar actualización</button>' +
-        '<div class="btn-row">' +
-        '<button id="btn-cfg-sync" class="btn btn-outline btn-sm">Sincronizar avances</button>' +
-        '<button id="btn-cfg-cache" class="btn btn-outline btn-sm">Limpiar caché</button>' +
-        '<button id="btn-cfg-logout" class="btn btn-outline btn-sm">Cerrar sesión</button>' +
-        '<button id="btn-cfg-exit" class="btn btn-primary btn-sm">Salir al Kindle</button>' +
+        '<div class="update-row">' +
+          '<div id="update-status" role="status" aria-live="polite">BookOrbit ' + esc(cfg.version || "") + '</div>' +
+          '<div class="update-action"><button id="check-update" class="btn btn-outline btn-sm">Buscar actualización</button></div>' +
+        '</div>' +
+        '<div class="system-actions">' +
+        '<div><button id="btn-cfg-sync" class="btn btn-outline btn-sm btn-block">Sincronizar avances</button></div>' +
+        '<div><button id="btn-cfg-cache" class="btn btn-outline btn-sm btn-block">Limpiar caché</button></div>' +
+        '<div><button id="btn-cfg-logout" class="btn btn-outline btn-sm btn-block">Cerrar sesión</button></div>' +
+        '<div><button id="btn-cfg-exit" class="btn btn-primary btn-sm btn-block">Salir al Kindle</button></div>' +
         "</div>" +
         "</div>";
 
       settingsTools();
+      if (connected) $("cfg-account-toggle").onclick = function () {
+        var form = $("cfg-account");
+        var expand = form.className === "hidden";
+        form.className = expand ? "" : "hidden";
+        this.setAttribute("aria-expanded", expand ? "true" : "false");
+        this.textContent = expand ? "Ocultar datos de conexión" : "Editar conexión";
+      };
       $("mode-pass-btn").onclick = function () {
         $("mode-pass-btn").className = "btn btn-sm btn-block btn-primary";
         $("mode-key-btn").className = "btn btn-sm btn-block btn-outline";
@@ -1028,13 +1065,23 @@
 
       $("btn-cfg-lock-toggle").onclick = function () {
         var next = !(cfg.lockscreen && cfg.lockscreen.enabled);
+        var button = this;
+        button.disabled = true;
         apiReq("POST", "/api/lockscreen", { enabled: next }, function (lerr) {
+          if (request !== settingsRequest || appState.tab !== "settings") return;
+          button.disabled = false;
           if (lerr) {
             showToast("Error: " + lerr);
             return;
           }
           showToast(next ? "Portada de bloqueo activada ✓" : "Portada de bloqueo desactivada");
-          renderSettingsView();
+          cfg.lockscreen = cfg.lockscreen || {};
+          cfg.lockscreen.enabled = next;
+          button.className = "btn btn-sm " + (next ? "btn-primary" : "btn-outline");
+          button.textContent = next ? "Desactivar portada de bloqueo" : "Activar portada de bloqueo";
+          $("lock-status").textContent = next ? "✓ Activada" + (cfg.lockscreen.currentBook ?
+            " · Portada actual: " + cfg.lockscreen.currentBook : " · Se actualizará al abrir un libro") :
+            "Desactivada (el Kindle usa su salvapantallas normal)";
         });
       };
       $("btn-cfg-sync").onclick = function () { if (!appState.online) reconnect(); else flushPendingSync(true); };
@@ -1179,6 +1226,7 @@
     };
 
     $("detail-modal").className = "modal";
+    $("detail-sheet").scrollTop = $("detail-desc").scrollTop = 0;
 
     if (!book.description && appState.online) {
       apiReq("GET", "/api/book/" + book.id, null, function (err, res) {
@@ -1460,23 +1508,56 @@
       function summary(day) { return Math.round(day.seconds / 60) + " min · " + day.pages + " páginas"; }
       $("reading-stats").textContent = "Hoy " + summary(data.today) + "   /   Últimos 7 días " + summary(data.week);
     });
-    var button = $("check-update"), version = "";
+    var button = $("check-update"), status = $("update-status"), version = "";
     button.onclick = function () {
+      if (button.disabled) return;
+      var installing = !!version;
       button.disabled = true;
-      button.textContent = version ? "Instalando…" : "Buscando…";
-      apiReq(version ? "POST" : "GET", "/api/update" + (version ? "?version=" + version : ""), version ? {} : null, function (err, data) {
+      status.textContent = installing ? "Instalando " + version + "…" : "Consultando GitHub…";
+      apiReq(installing ? "POST" : "GET", "/api/update" + (installing ? "?version=" + version : ""), installing ? {} : null, function (err, data) {
         button.disabled = false;
-        if (err) { showToast(err, 5000); version = ""; button.textContent = "Buscar actualización"; }
-        else if (data.installed) { button.textContent = "Instalada · Sal y abre BookOrbit de nuevo"; button.disabled = true; }
-        else if (data.available) { version = data.latest; button.textContent = "Instalar " + version + " · " + formatBytes(data.size); }
-        else button.textContent = "Al día · " + data.current;
+        button.textContent = "Buscar actualización";
+        if (err) {
+          status.textContent = err;
+          version = "";
+          button.textContent = "Reintentar";
+        } else if (data.installed) {
+          status.textContent = version + " instalada. Sal y vuelve a abrir BookOrbit.";
+          button.className = "hidden";
+          button.disabled = true;
+        } else if (data.available) {
+          version = data.latest;
+          status.textContent = "Disponible " + version + " · " + formatBytes(data.size);
+          button.textContent = "Instalar " + version;
+        } else {
+          status.textContent = data.latest === data.current ? "Al día · " + data.current :
+            "Instalada " + data.current + " · Publicada " + data.latest;
+        }
       });
     };
   }
 
   // ===== READER LAUNCHER =====
 
+  // Only request fullscreen during a user action. Some Mesquite versions
+  // have no fullscreen API or keep their system bar outside the web view.
+  function readerFullscreen(enter) {
+    var root = document.documentElement;
+    if (!root) return;
+    var active = document.fullscreenElement || document.webkitFullscreenElement ||
+      document.webkitCurrentFullScreenElement;
+    if (enter ? !!active : active !== root) return;
+    var fn = enter ? (root.requestFullscreen || root.webkitRequestFullscreen || root.webkitRequestFullScreen) :
+      (document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen);
+    if (!fn) return;
+    try {
+      var pending = fn.call(enter ? root : document);
+      if (pending && pending.catch) pending.catch(function () {});
+    } catch (ignored) {}
+  }
+
   function openReader(book) {
+    readerFullscreen(true);
     beginReading(book);
     if (book.format === "pdf") openPdfReader(book);
     else openEpubReader(book);
@@ -1493,7 +1574,7 @@
 
   function openEpubReader(book) {
     var openingRevision = ++progressRequestSerial;
-    appState.readerMode = "epub";
+    setReaderMode("epub");
     epubState.book = book;
     epubState.chapterData = null;
     epubState.meta = null;
@@ -1564,7 +1645,8 @@
     }
     if (epubState.book && epubState.meta) saveEpubProgress(true);
     epubState.chapterRequest++;
-    appState.readerMode = null;
+    setReaderMode(null);
+    readerFullscreen(false);
     $("epub-view").className = "reader-shell hidden";
     $("shell-view").className = "shell";
     setActiveTab(appState.tab === "settings" ? "home" : appState.tab);
@@ -1982,7 +2064,7 @@
 
   function openPdfReader(book) {
     var openingRevision = ++progressRequestSerial;
-    appState.readerMode = "pdf";
+    setReaderMode("pdf");
     pdfState.book = book;
     pdfState.meta = null;
     pdfState.page = 1;
@@ -2048,7 +2130,8 @@
       pdfState.syncTimer = null;
     }
     if (pdfState.book && pdfState.meta) savePdfProgress(true);
-    appState.readerMode = null;
+    setReaderMode(null);
+    readerFullscreen(false);
     $("pdf-view").className = "reader-shell hidden";
     $("shell-view").className = "shell";
     setActiveTab(appState.tab === "settings" ? "home" : appState.tab);
@@ -2193,8 +2276,28 @@
 
   // ===== PAGE-TURN DISPATCH (Physical Oasis Buttons & Swipes Work Everywhere!) =====
 
+  function scrollPanel() {
+    function visible(id) {
+      var panel = $(id);
+      return panel && panel.className.indexOf("hidden") < 0 ? panel : null;
+    }
+    if (appState.readerMode) return visible("marks-panel") || visible(appState.readerMode + "-toc-panel");
+    if (visible("detail-modal")) return $("detail-sheet");
+    return appState.tab === "settings" ? $("content") : null;
+  }
+
+  function scrollByPage(direction) {
+    var panel = scrollPanel();
+    if (!panel) return false;
+    if (panel.id === "detail-sheet" && panel.scrollHeight <= panel.clientHeight) panel = $("detail-desc");
+    var limit = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    var step = Math.round(panel.clientHeight * 0.82);
+    panel.scrollTop = Math.max(0, Math.min(limit, panel.scrollTop + direction * step));
+    return true;
+  }
+
   function handlePageForward() {
-    if ($("marks-panel").className.indexOf("hidden") < 0) return;
+    if (scrollByPage(1)) return;
     if (appState.readerMode === "epub") { epubNextPage(); return; }
     if (appState.readerMode === "pdf") { pdfNextPage(); return; }
     if ($("detail-modal").className.indexOf("hidden") === -1) return;
@@ -2208,7 +2311,7 @@
   }
 
   function handlePageBack() {
-    if ($("marks-panel").className.indexOf("hidden") < 0) return;
+    if (scrollByPage(-1)) return;
     if (appState.readerMode === "epub") { epubPrevPage(); return; }
     if (appState.readerMode === "pdf") { pdfPrevPage(); return; }
     if ($("detail-modal").className.indexOf("hidden") === -1) return;
@@ -2223,6 +2326,20 @@
   // ===== GLOBAL EVENT WIRING =====
 
   function wireEvents() {
+    function touchControls() {
+      document.documentElement.classList.add("touch-controls");
+    }
+    document.addEventListener("touchstart", touchControls, true);
+    document.addEventListener("mousedown", touchControls, true);
+    document.addEventListener("keydown", function () {
+      document.documentElement.classList.remove("touch-controls");
+    }, true);
+    document.addEventListener("click", function (event) {
+      if (!document.documentElement.classList.contains("touch-controls")) return;
+      var button = event.target;
+      while (button && button.tagName !== "BUTTON") button = button.parentNode;
+      if (button && button.blur) button.blur();
+    }, true);
     $("epub-night").onclick = $("pdf-night").onclick = toggleNight;
     $("epub-marks").onclick = $("pdf-marks").onclick = function () { showMarks(false); };
     $("marks-close").onclick = function () { $("marks-panel").className = "reader-drawer hidden"; };
@@ -2259,8 +2376,11 @@
     // EPUB controls
     $("epub-tap-right").onclick = epubNextPage;
     $("epub-tap-left").onclick = epubPrevPage;
-    $("epub-tap-center").onclick = function () { toggleEpubHud(); };
-    $("epub-back-btn").onclick = closeEpubReader;
+    $("epub-tap-center").onclick = function () {
+      toggleEpubHud();
+      if (!epubState.hudOpen) readerFullscreen(true);
+    };
+    $("epub-back-btn").onclick = closeReaderIfOpen;
     $("epub-sync-btn").onclick = function () { saveEpubProgress(true, true); };
     $("epub-prev-ch").onclick = function () {
       if (epubState.chapterIndex > 0) loadEpubChapter(epubState.chapterIndex - 1, 0, function () { scheduleEpubSave(true); });
@@ -2271,7 +2391,7 @@
       }
     };
     $("epub-aa-btn").onclick = function () { $("epub-aa-panel").className = "reader-panel"; };
-    $("epub-aa-close").onclick = function () { $("epub-aa-panel").className = "reader-panel hidden"; };
+    $("epub-aa-close").onclick = function () { toggleEpubHud(false); readerFullscreen(true); };
     $("epub-toc-btn").onclick = function () { $("epub-toc-panel").className = "reader-drawer"; };
     $("epub-toc-close").onclick = function () { $("epub-toc-panel").className = "reader-drawer hidden"; };
 
@@ -2300,8 +2420,11 @@
     // PDF controls
     $("pdf-tap-right").onclick = pdfNextPage;
     $("pdf-tap-left").onclick = pdfPrevPage;
-    $("pdf-tap-center").onclick = function () { togglePdfHud(); };
-    $("pdf-back-btn").onclick = closePdfReader;
+    $("pdf-tap-center").onclick = function () {
+      togglePdfHud();
+      if (!pdfState.hudOpen) readerFullscreen(true);
+    };
+    $("pdf-back-btn").onclick = closeReaderIfOpen;
     $("pdf-sync-btn").onclick = function () { savePdfProgress(true, true); };
     $("pdf-prev-1").onclick = function () { loadPdfPage(pdfState.page - 1); schedulePdfSave(false); };
     $("pdf-next-1").onclick = function () { if (pdfState.page < pdfState.totalPages) recordReading(true); loadPdfPage(pdfState.page + 1); schedulePdfSave(false); };
@@ -2312,7 +2435,7 @@
       if (!isNaN(v)) { loadPdfPage(v); schedulePdfSave(true); }
     };
     $("pdf-opt-btn").onclick = function () { $("pdf-opt-panel").className = "reader-panel"; };
-    $("pdf-opt-close").onclick = function () { $("pdf-opt-panel").className = "reader-panel hidden"; };
+    $("pdf-opt-close").onclick = function () { togglePdfHud(false); readerFullscreen(true); };
     $("pdf-toc-btn").onclick = function () { $("pdf-toc-panel").className = "reader-drawer"; };
     $("pdf-toc-close").onclick = function () { $("pdf-toc-panel").className = "reader-drawer hidden"; };
 
@@ -2337,10 +2460,11 @@
 
     // Physical Oasis page-turn buttons (mousewheel)
     window.addEventListener("mousewheel", function (e) {
-      if (appState.tab === "settings" && !appState.readerMode) return;
+      var delta = e.wheelDeltaY || e.wheelDelta;
+      if (!delta) return;
       e.preventDefault();
-      if (e.wheelDeltaY < 0) handlePageForward();
-      else if (e.wheelDeltaY > 0) handlePageBack();
+      if (delta < 0) handlePageForward();
+      else handlePageBack();
     });
 
     // Keyboard navigation
@@ -2356,20 +2480,48 @@
       }
     });
 
-    // Horizontal swipe to flip pages in readers AND paginated library views
-    var touchX = 0;
-    var touchY = 0;
+    // Keep dragging native. For a quick flick on slow e-ink WebKit, top
+    // up the distance once on release instead of repainting every touchmove.
+    var gesture = null;
     document.addEventListener("touchstart", function (e) {
-      if (e.touches && e.touches.length === 1) {
-        touchX = e.touches[0].clientX;
-        touchY = e.touches[0].clientY;
+      gesture = null;
+      if (!e.touches || e.touches.length !== 1) return;
+      var panel = scrollPanel();
+      var node = e.target;
+      while (node && node !== panel) {
+        if (node.id === "detail-desc" && node.scrollHeight > node.clientHeight) {
+          panel = node;
+          break;
+        }
+        node = node.parentNode;
       }
+      var touch = e.touches[0];
+      gesture = { x: touch.clientX, y: touch.clientY, time: Date.now(),
+        panel: panel, top: panel ? panel.scrollTop : 0, inside: !!node };
     });
+    document.addEventListener("touchcancel", function () { gesture = null; });
     document.addEventListener("touchend", function (e) {
-      if (!e.changedTouches || e.changedTouches.length !== 1) return;
-      var dx = e.changedTouches[0].clientX - touchX;
-      var dy = e.changedTouches[0].clientY - touchY;
-      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      var start = gesture;
+      gesture = null;
+      if (!start || !e.changedTouches || e.changedTouches.length !== 1) return;
+      var dx = e.changedTouches[0].clientX - start.x;
+      var dy = e.changedTouches[0].clientY - start.y;
+      var panel = start.panel;
+      if (panel) {
+        if (!start.inside || Math.abs(dy) < 44 || Math.abs(dy) <= Math.abs(dx)) return;
+        var active = scrollPanel();
+        if (panel !== active && !(panel.id === "detail-desc" && active === $("detail-sheet"))) return;
+        var elapsed = Math.max(1, Date.now() - start.time);
+        var speed = Math.abs(dy) / elapsed;
+        if (speed < 0.4) return;
+        var distance = Math.min(panel.clientHeight * 0.88, Math.abs(dy) * (1 + Math.min(2, speed)));
+        var target = start.top + (dy < 0 ? distance : -distance);
+        var limit = Math.max(0, panel.scrollHeight - panel.clientHeight);
+        target = Math.round(Math.max(0, Math.min(limit, target)));
+        if (dy < 0 ? target > panel.scrollTop : target < panel.scrollTop) panel.scrollTop = target;
+        return;
+      }
+      if (!scrollPanel() && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
         if (dx < 0) handlePageForward();
         else handlePageBack();
       }
