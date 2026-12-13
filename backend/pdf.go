@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/png"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type PdfTOCItem struct {
@@ -31,30 +33,51 @@ type PdfManager struct {
 	mupdfDir   string // optional isolated musl mupdf bundle dir on Kindle
 	mu         sync.Mutex
 	metaCache  map[int]*PdfMeta
-	renderLock sync.Mutex
+	renderSlot chan struct{}
+
+	scheduleMu      sync.Mutex
+	visibleRequests int
+	generation      uint64
+	pending         *pdfPrefetch
+	prefetchRunning bool
+	prefetchCancel  context.CancelFunc
+	commandTimeout  time.Duration
+}
+
+type pdfPrefetch struct {
+	fileID, page, dpi, pageCount int
+	path                         string
+	crop                         bool
 }
 
 func NewPdfManager(cacheDir, mupdfDir string) *PdfManager {
 	return &PdfManager{
-		cacheDir:  filepath.Join(cacheDir, "pdf"),
-		mupdfDir:  mupdfDir,
-		metaCache: map[int]*PdfMeta{},
+		cacheDir:       filepath.Join(cacheDir, "pdf"),
+		mupdfDir:       mupdfDir,
+		metaCache:      map[int]*PdfMeta{},
+		renderSlot:     make(chan struct{}, 1),
+		commandTimeout: 15 * time.Second,
 	}
 }
 
-func (pm *PdfManager) mutoolCmd(args ...string) *exec.Cmd {
+func (pm *PdfManager) mutoolCmd(ctx context.Context, args ...string) *exec.Cmd {
+	var cmd *exec.Cmd
 	if pm.mupdfDir != "" {
 		ld := filepath.Join(pm.mupdfDir, "ld-musl-armhf.so.1")
 		bin := filepath.Join(pm.mupdfDir, "mutool")
 		if _, err := os.Stat(ld); err == nil {
 			fullArgs := append([]string{"--library-path", pm.mupdfDir, bin}, args...)
-			return exec.Command(ld, fullArgs...)
+			cmd = exec.CommandContext(ctx, ld, fullArgs...)
 		}
-		if _, err := os.Stat(bin); err == nil {
-			return exec.Command(bin, args...)
+		if _, err := os.Stat(bin); err == nil && cmd == nil {
+			cmd = exec.CommandContext(ctx, bin, args...)
 		}
 	}
-	return exec.Command("mutool", args...)
+	if cmd == nil {
+		cmd = exec.CommandContext(ctx, "mutool", args...)
+	}
+	cmd.WaitDelay = 250 * time.Millisecond
+	return cmd
 }
 
 var pagesLineRe = regexp.MustCompile(`(?m)^Pages:\s*(\d+)`)
@@ -68,9 +91,14 @@ func (pm *PdfManager) GetMeta(fileID int, pdfPath string) (*PdfMeta, error) {
 	}
 	pm.mu.Unlock()
 
+	ctx, cancel := context.WithTimeout(context.Background(), pm.commandTimeout)
+	defer cancel()
 	// 1. Page count via mutool info
-	out, err := pm.mutoolCmd("info", pdfPath).CombinedOutput()
+	out, err := pm.mutoolCmd(ctx, "info", pdfPath).CombinedOutput()
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("mutool info: %w", ctx.Err())
+		}
 		return nil, fmt.Errorf("mutool info falló: %v (%s)", err, strings.TrimSpace(string(out)))
 	}
 	pageCount := 0
@@ -79,18 +107,21 @@ func (pm *PdfManager) GetMeta(fileID int, pdfPath string) (*PdfMeta, error) {
 	}
 	if pageCount <= 0 {
 		// Fallback: mutool show trailer/Root/Pages/Count
-		out2, err2 := pm.mutoolCmd("show", pdfPath, "trailer/Root/Pages/Count").Output()
+		out2, err2 := pm.mutoolCmd(ctx, "show", pdfPath, "trailer/Root/Pages/Count").Output()
 		if err2 == nil {
 			pageCount, _ = strconv.Atoi(strings.TrimSpace(string(out2)))
 		}
 	}
 	if pageCount <= 0 {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("mutool show: %w", ctx.Err())
+		}
 		return nil, fmt.Errorf("no se pudo determinar el número de páginas del PDF")
 	}
 
 	// 2. Outline / TOC via mutool show outline (best effort)
 	var toc []PdfTOCItem
-	if outO, errO := pm.mutoolCmd("show", pdfPath, "outline").Output(); errO == nil {
+	if outO, errO := pm.mutoolCmd(ctx, "show", pdfPath, "outline").Output(); errO == nil {
 		for _, line := range strings.Split(string(outO), "\n") {
 			line = strings.TrimRight(line, "\r")
 			if m := outlineLineRe.FindStringSubmatch(line); len(m) >= 4 {
@@ -126,6 +157,10 @@ func (pm *PdfManager) pageCachePath(fileID, page, dpi int, crop bool) string {
 }
 
 func (pm *PdfManager) RenderPage(fileID int, pdfPath string, page, dpi int, crop bool) ([]byte, error) {
+	return pm.renderPageContext(context.Background(), fileID, pdfPath, page, dpi, crop)
+}
+
+func (pm *PdfManager) renderPageContext(ctx context.Context, fileID int, pdfPath string, page, dpi int, crop bool) ([]byte, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -136,23 +171,108 @@ func (pm *PdfManager) RenderPage(fileID int, pdfPath string, page, dpi int, crop
 		dpi = 260
 	}
 
+	generation := pm.beginVisibleRender()
+	rendered := false
+	defer func() {
+		pm.endVisibleRender(generation, rendered && ctx.Err() == nil, pdfPrefetch{
+			fileID: fileID, path: pdfPath, page: page, dpi: dpi, crop: crop,
+		})
+	}()
+
 	outPath := pm.pageCachePath(fileID, page, dpi, crop)
 	if b, err := os.ReadFile(outPath); err == nil && len(b) > 0 {
-		go pm.prefetchNeighbors(fileID, pdfPath, page, dpi, crop)
+		rendered = true
 		return b, nil
 	}
-
-	b, err := pm.renderOne(fileID, pdfPath, page, dpi, crop, outPath)
-	if err != nil {
-		return nil, err
+	select {
+	case pm.renderSlot <- struct{}{}:
+		defer func() { <-pm.renderSlot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	go pm.prefetchNeighbors(fileID, pdfPath, page, dpi, crop)
-	return b, nil
+	b, err := pm.renderOne(ctx, pdfPath, page, dpi, crop, outPath)
+	rendered = err == nil
+	return b, err
 }
 
-func (pm *PdfManager) renderOne(fileID int, pdfPath string, page, dpi int, crop bool, outPath string) ([]byte, error) {
-	pm.renderLock.Lock()
-	defer pm.renderLock.Unlock()
+func (pm *PdfManager) beginVisibleRender() uint64 {
+	pm.scheduleMu.Lock()
+	defer pm.scheduleMu.Unlock()
+	pm.visibleRequests++
+	pm.generation++
+	pm.pending = nil
+	if pm.prefetchCancel != nil {
+		pm.prefetchCancel()
+	}
+	return pm.generation
+}
+
+func (pm *PdfManager) endVisibleRender(generation uint64, rendered bool, job pdfPrefetch) {
+	// La precarga no debe lanzar consultas de metadatos: la UI ya los solicita
+	// al abrir el libro y, si aún no existen, se omite la precarga.
+	pm.mu.Lock()
+	if meta := pm.metaCache[job.fileID]; meta != nil {
+		job.pageCount = meta.PageCount
+	}
+	pm.mu.Unlock()
+
+	pm.scheduleMu.Lock()
+	defer pm.scheduleMu.Unlock()
+	pm.visibleRequests--
+	if generation == pm.generation && rendered && job.pageCount > 0 {
+		pm.pending = &job
+	}
+	if pm.visibleRequests == 0 && pm.pending != nil && !pm.prefetchRunning {
+		pm.prefetchRunning = true
+		go pm.runPrefetch()
+	}
+}
+
+func (pm *PdfManager) runPrefetch() {
+	for {
+		pm.scheduleMu.Lock()
+		if pm.visibleRequests > 0 || pm.pending == nil {
+			pm.prefetchRunning = false
+			pm.scheduleMu.Unlock()
+			return
+		}
+		job := *pm.pending
+		pm.pending = nil
+		ctx, cancel := context.WithCancel(context.Background())
+		pm.prefetchCancel = cancel
+		pm.scheduleMu.Unlock()
+
+		// Un solo trabajador y como máximo dos páginas especulativas por
+		// posición. Una petición visible cancela también la espera por turno.
+		for _, page := range []int{job.page + 1, job.page - 1} {
+			if ctx.Err() != nil {
+				break
+			}
+			if page < 1 || page > job.pageCount {
+				continue
+			}
+			select {
+			case pm.renderSlot <- struct{}{}:
+				if ctx.Err() == nil {
+					outPath := pm.pageCachePath(job.fileID, page, job.dpi, job.crop)
+					_, _ = pm.renderOne(ctx, job.path, page, job.dpi, job.crop, outPath)
+				}
+				<-pm.renderSlot
+			case <-ctx.Done():
+			}
+		}
+		cancel()
+		pm.scheduleMu.Lock()
+		pm.prefetchCancel = nil
+		pm.scheduleMu.Unlock()
+	}
+}
+
+// renderOne se ejecuta con el turno de renderizado reservado por el llamante.
+func (pm *PdfManager) renderOne(parent context.Context, pdfPath string, page, dpi int, crop bool, outPath string) ([]byte, error) {
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 
 	if b, err := os.ReadFile(outPath); err == nil && len(b) > 0 {
 		return b, nil
@@ -164,7 +284,9 @@ func (pm *PdfManager) renderOne(fileID int, pdfPath string, page, dpi int, crop 
 	rawTmp := outPath + ".raw.png"
 	defer os.Remove(rawTmp)
 
-	cmd := pm.mutoolCmd(
+	ctx, cancel := context.WithTimeout(parent, pm.commandTimeout)
+	defer cancel()
+	cmd := pm.mutoolCmd(ctx,
 		"draw",
 		"-q",
 		"-r", strconv.Itoa(dpi),
@@ -174,6 +296,9 @@ func (pm *PdfManager) renderOne(fileID int, pdfPath string, page, dpi int, crop 
 		strconv.Itoa(page),
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("mutool draw pág %d: %w", page, ctx.Err())
+		}
 		return nil, fmt.Errorf("mutool draw pág %d falló: %v (%s)", page, err, strings.TrimSpace(string(out)))
 	}
 
@@ -183,10 +308,16 @@ func (pm *PdfManager) renderOne(fileID int, pdfPath string, page, dpi int, crop 
 	}
 
 	finalBytes := rawBytes
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
 	if crop {
-		if cropped, err := autoCropGrayscalePNG(rawBytes); err == nil && len(cropped) > 0 {
+		if cropped, err := autoCropGrayscalePNGContext(parent, rawBytes); err == nil && len(cropped) > 0 {
 			finalBytes = cropped
 		}
+	}
+	if err := parent.Err(); err != nil {
+		return nil, err
 	}
 
 	tmpFinal := outPath + ".tmp"
@@ -195,23 +326,6 @@ func (pm *PdfManager) renderOne(fileID int, pdfPath string, page, dpi int, crop 
 	}
 	pm.pruneDir(filepath.Dir(outPath), 24)
 	return finalBytes, nil
-}
-
-func (pm *PdfManager) prefetchNeighbors(fileID int, pdfPath string, page, dpi int, crop bool) {
-	meta, err := pm.GetMeta(fileID, pdfPath)
-	if err != nil {
-		return
-	}
-	for _, p := range []int{page + 1, page + 2, page - 1} {
-		if p < 1 || p > meta.PageCount {
-			continue
-		}
-		outPath := pm.pageCachePath(fileID, p, dpi, crop)
-		if _, err := os.Stat(outPath); err == nil {
-			continue
-		}
-		_, _ = pm.renderOne(fileID, pdfPath, p, dpi, crop, outPath)
-	}
 }
 
 func (pm *PdfManager) pruneDir(dir string, maxFiles int) {
@@ -250,6 +364,10 @@ func (pm *PdfManager) pruneDir(dir string, maxFiles int) {
 
 // autoCropGrayscalePNG trims excess white margins around a rendered PDF page while keeping a 2% pad.
 func autoCropGrayscalePNG(raw []byte) ([]byte, error) {
+	return autoCropGrayscalePNGContext(context.Background(), raw)
+}
+
+func autoCropGrayscalePNGContext(ctx context.Context, raw []byte) ([]byte, error) {
 	img, err := png.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
@@ -265,6 +383,9 @@ func autoCropGrayscalePNG(raw []byte) ([]byte, error) {
 
 	// Sample every 2 pixels for speed on ARMv7
 	for y := b.Min.Y; y < b.Max.Y; y += 2 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		for x := b.Min.X; x < b.Max.X; x += 2 {
 			r, g, bl, _ := img.At(x, y).RGBA()
 			lum := (299*(r>>8) + 587*(g>>8) + 114*(bl>>8)) / 1000
@@ -304,6 +425,9 @@ func autoCropGrayscalePNG(raw []byte) ([]byte, error) {
 
 	dst := image.NewGray(image.Rect(0, 0, cw, ch))
 	for y := 0; y < ch; y++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		for x := 0; x < cw; x++ {
 			dst.Set(x, y, img.At(b.Min.X+minX+x, b.Min.Y+minY+y))
 		}
