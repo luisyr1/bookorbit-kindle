@@ -106,9 +106,7 @@ func (lm *LockscreenManager) FetchAndSaveCover(bookID int, title string) error {
 	if err := os.Rename(tmp, lm.coverPath); err != nil {
 		return err
 	}
-	cfg := lm.cfgStore.Get()
-	cfg.LockscreenBook = title
-	_ = lm.cfgStore.Save(cfg)
+	_, _ = lm.cfgStore.Mutate(func(cfg *Config) bool { cfg.LockscreenBook = title; return true })
 	log.Printf("lockscreen cover updated for bookId=%d (%s)", bookID, title)
 	return nil
 }

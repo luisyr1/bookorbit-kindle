@@ -73,6 +73,8 @@ Designed as a clean, cover-first alternative to KOReader — inspired by BookOrb
 }
 ```
 
+**Existing downloads after the sync upgrade:** Previously downloaded books and reading positions remain available in **Downloads** and stay local until you choose to link them. Open the book detail from Downloads and select **Vincular progreso**. With Wi-Fi on, the Kindle compares the complete local file against the authenticated copy in BookOrbit without saving a duplicate. If they match and that account has no existing local conflict, the saved position is copied to that account's sync queue and the original local position is retained. The next sync can then send it. Different editions and unverified accounts are not linked.
+
 ### Option 2: Build from Source
 
 ```bash

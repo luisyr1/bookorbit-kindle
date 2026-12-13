@@ -6,12 +6,14 @@
 
   function progressSyncLabel(err, res, pushRemote) {
     if (err || !res || !res.savedLocal) return "No guardado";
+    if (res.localOnly) return "Solo en Kindle";
     if (res.superseded) return "Progreso remoto más reciente";
     if (res.syncedRemote) return "Sincronizado";
     return pushRemote ? "Pendiente de sincronizar" : "Guardado en Kindle";
   }
 
   function progressReadLabel(res) {
+    if (res.localOnly) return "Solo en Kindle";
     if (res.synced === "pending" || (res.progress && res.progress.dirty)) return "Pendiente de sincronizar";
     return res.online ? "Sincronizado" : "Sin conexión";
   }
@@ -1043,7 +1045,7 @@
     readBtn.disabled = false;
     lockBtn.disabled = false;
 
-    if (book.hasCover) {
+    if (book.hasCover && !book.localOnly) {
       lockBtn.className = "btn btn-outline btn-sm";
       lockBtn.textContent = "Portada bloqueo";
       lockBtn.onclick = function () {
@@ -1066,7 +1068,7 @@
 
     var isRead = book.readStatus === "read";
     readBtn.textContent = isRead ? "✓ Leído (desmarcar)" : "✓ Marcar leído";
-    readBtn.className = isRead ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm";
+    readBtn.className = book.localOnly ? "btn btn-outline btn-sm hidden" : (isRead ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm");
     readBtn.onclick = function () {
       readBtn.disabled = true;
       toggleBookReadStatus(appState.detailBook, function (err, newStatus) {
@@ -1079,6 +1081,24 @@
         if (appState.tab === "home") loadHome();
         else if (appState.tab === "library") fetchLibraryPage();
         else if (appState.tab === "downloads") renderDownloadsPage();
+      });
+    };
+
+    var adoptBtn = $("detail-adopt-btn");
+    adoptBtn.className = book.canAdoptProgress ? "btn btn-outline btn-sm" : "btn btn-outline btn-sm hidden";
+    adoptBtn.textContent = "Vincular progreso";
+    adoptBtn.disabled = false;
+    adoptBtn.onclick = function () {
+      adoptBtn.disabled = true;
+      adoptBtn.textContent = "Comprobando archivo…";
+      apiReq("POST", "/api/local/" + book.fileId + "/adopt-progress", {}, function (err) {
+        if (appState.detailBook !== book) return;
+        adoptBtn.disabled = false;
+        adoptBtn.textContent = "Vincular progreso";
+        if (err) { showToast(err, 4200); return; }
+        showToast("Vinculado a esta cuenta de BookOrbit");
+        closeBookModal();
+        setActiveTab(appState.tab);
       });
     };
 

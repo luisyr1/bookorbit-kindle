@@ -28,23 +28,25 @@ type Server struct {
 }
 
 type EnrichedBook struct {
-	ID          int           `json:"id"`
-	Title       string        `json:"title"`
-	Authors     []string      `json:"authors"`
-	SeriesName  string        `json:"seriesName,omitempty"`
-	SeriesIndex any           `json:"seriesIndex,omitempty"`
-	FileID      int           `json:"fileId"`
-	Format      string        `json:"format"`
-	SizeBytes   int64         `json:"sizeBytes"`
-	HasCover    bool          `json:"hasCover"`
-	Downloaded  bool          `json:"downloaded"`
-	Progress    float64       `json:"progress"`
-	ReadStatus  string        `json:"readStatus,omitempty"`
-	Page        int           `json:"page,omitempty"`
-	DirtySync   bool          `json:"dirtySync,omitempty"`
-	Supported   bool          `json:"supported"`
-	AllFiles    []BookFileRef `json:"files,omitempty"`
-	Description string        `json:"description,omitempty"`
+	LocalOnly        bool          `json:"localOnly,omitempty"`
+	CanAdoptProgress bool          `json:"canAdoptProgress,omitempty"`
+	ID               int           `json:"id"`
+	Title            string        `json:"title"`
+	Authors          []string      `json:"authors"`
+	SeriesName       string        `json:"seriesName,omitempty"`
+	SeriesIndex      any           `json:"seriesIndex,omitempty"`
+	FileID           int           `json:"fileId"`
+	Format           string        `json:"format"`
+	SizeBytes        int64         `json:"sizeBytes"`
+	HasCover         bool          `json:"hasCover"`
+	Downloaded       bool          `json:"downloaded"`
+	Progress         float64       `json:"progress"`
+	ReadStatus       string        `json:"readStatus,omitempty"`
+	Page             int           `json:"page,omitempty"`
+	DirtySync        bool          `json:"dirtySync,omitempty"`
+	Supported        bool          `json:"supported"`
+	AllFiles         []BookFileRef `json:"files,omitempty"`
+	Description      string        `json:"description,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -91,11 +93,12 @@ func (s *Server) enrichCard(card BookCard) EnrichedBook {
 		eb.Supported = (eb.Format == "epub" || eb.Format == "pdf")
 	}
 
+	scope := s.cfg.Get().progressScope()
 	if eb.FileID > 0 {
-		if _, ok := s.state.GetLocalBook(eb.FileID); ok {
+		if lb, ok := s.state.GetLocalBook(eb.FileID); ok && scope != "" && lb.ProgressScope == scope {
 			eb.Downloaded = true
 		}
-		if lp, ok := s.state.GetProgress(eb.FileID); ok {
+		if lp, ok := s.state.GetScopedProgress(scope, eb.FileID); ok && scope != "" {
 			// Show local progress if dirty or if server didn't send one
 			if lp.Dirty || eb.Progress == 0 || lp.Percentage > 0 {
 				if lp.Dirty {
@@ -107,7 +110,7 @@ func (s *Server) enrichCard(card BookCard) EnrichedBook {
 			}
 			eb.Page = lp.Page
 		}
-	} else if lb, ok := s.state.GetLocalBookByBookID(card.ID); ok {
+	} else if lb, ok := s.state.GetLocalBookByBookID(card.ID); ok && scope != "" && lb.ProgressScope == scope {
 		eb.FileID = lb.FileID
 		eb.Format = lb.Format
 		eb.SizeBytes = lb.SizeBytes
@@ -136,6 +139,11 @@ func (s *Server) localBookToEnriched(lb *LocalBook) EnrichedBook {
 		Downloaded:  true,
 		Supported:   true,
 	}
+	cfg := s.cfg.Get()
+	scope := cfg.progressScope()
+	eb.LocalOnly = scope == "" || lb.ProgressScope != scope
+	eb.CanAdoptProgress = lb.ProgressScope == "" && cfg.ServerURL != "" &&
+		(cfg.APIKey != "" || cfg.AccessToken != "" || cfg.RefreshToken != "")
 	if lp, ok := s.state.GetProgress(lb.FileID); ok {
 		eb.Progress = lp.Percentage
 		eb.Page = lp.Page
@@ -154,7 +162,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"username":    cfg.Username,
 		"hasAuth":     hasAuth,
 		"viewMode":    cfg.Reader.ViewMode,
-		"pendingSync": len(s.state.DirtyProgressList()),
+		"pendingSync": len(s.state.DirtyProgressList(s.cfg.Get().progressScope())),
 		"downloads":   len(s.state.ListLocalBooks()),
 	})
 }
@@ -190,27 +198,40 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "JSON inválido")
 		return
 	}
-	cfg := s.cfg.Get()
-	if req.ServerURL != nil {
-		cfg.ServerURL = normalizeServerURL(*req.ServerURL)
-	}
-	if req.AuthMode != nil && (*req.AuthMode == "apikey" || *req.AuthMode == "password") {
-		cfg.AuthMode = *req.AuthMode
-	}
-	if req.APIKey != nil {
-		k := strings.TrimSpace(*req.APIKey)
-		if k != "" {
-			cfg.APIKey = k
-			cfg.AuthMode = "apikey"
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
+
+	_, err := s.cfg.Mutate(func(cfg *Config) bool {
+		url := cfg.ServerURL
+		mode := cfg.AuthMode
+		if req.ServerURL != nil {
+			url = normalizeServerURL(*req.ServerURL)
 		}
-	}
-	if req.DeviceLabel != nil && strings.TrimSpace(*req.DeviceLabel) != "" {
-		cfg.DeviceLabel = strings.TrimSpace(*req.DeviceLabel)
-	}
-	if req.Reader != nil {
-		cfg.Reader = *req.Reader
-	}
-	if err := s.cfg.Save(cfg); err != nil {
+		if req.AuthMode != nil && (*req.AuthMode == "apikey" || *req.AuthMode == "password") {
+			mode = *req.AuthMode
+		}
+		if url != cfg.ServerURL || mode != cfg.AuthMode {
+			cfg.clearAuth()
+		}
+		cfg.ServerURL = url
+		cfg.AuthMode = mode
+		if req.APIKey != nil {
+			k := strings.TrimSpace(*req.APIKey)
+			if k != "" && (cfg.APIKey != k || cfg.AuthMode != "apikey") {
+				cfg.clearAuth()
+				cfg.APIKey = k
+				cfg.AuthMode = "apikey"
+			}
+		}
+		if req.DeviceLabel != nil && strings.TrimSpace(*req.DeviceLabel) != "" {
+			cfg.DeviceLabel = strings.TrimSpace(*req.DeviceLabel)
+		}
+		if req.Reader != nil {
+			cfg.Reader = *req.Reader
+		}
+		return true
+	})
+	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -220,14 +241,29 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 401, err.Error())
 			return
 		}
-		if me.Username != "" {
-			cfg.Username = me.Username
-			_ = s.cfg.Save(cfg)
+		if err := s.rememberProgressOwner(me); err != nil {
+			writeErr(w, 500, err.Error())
+			return
 		}
+		go s.flushDirtyProgress()
 		writeJSON(w, 200, map[string]any{"ok": true, "user": me})
 		return
 	}
+
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// rememberProgressOwner is called only under syncWriteMu, after AuthMe
+// verified the currently selected credentials.
+func (s *Server) rememberProgressOwner(me *AuthMeResponse) error {
+	_, err := s.cfg.Mutate(func(cfg *Config) bool {
+		if me.Username != "" {
+			cfg.Username = me.Username
+		}
+		cfg.verifyProgressOwner(me.ID)
+		return true
+	})
+	return err
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -244,12 +280,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "JSON inválido")
 		return
 	}
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
 	me, err := s.client.LoginPassword(req.ServerURL, strings.TrimSpace(req.Username), req.Password)
 	if err != nil {
 		writeErr(w, 401, err.Error())
 		return
 	}
-	// Kick off pending sync flush in background
+	if err := s.rememberProgressOwner(me); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	// Kick off pending sync flush in background.
 	go s.flushDirtyProgress()
 	writeJSON(w, 200, map[string]any{"ok": true, "user": me})
 }
@@ -259,12 +301,12 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 405, "method not allowed")
 		return
 	}
-	cfg := s.cfg.Get()
-	cfg.APIKey = ""
-	cfg.AccessToken = ""
-	cfg.RefreshToken = ""
-	cfg.Username = ""
-	_ = s.cfg.Save(cfg)
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
+	if _, err := s.cfg.Mutate(func(cfg *Config) bool { cfg.clearAuth(); return true }); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -435,7 +477,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		"libraries":       libs,
 		"totalBooks":      totalBooks,
 		"downloadsCount":  len(locals),
-		"pendingSync":     len(s.state.DirtyProgressList()),
+		"pendingSync":     len(s.state.DirtyProgressList(s.cfg.Get().progressScope())),
 	})
 }
 
@@ -641,8 +683,18 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Already downloaded?
+	// Pin the verified download owner and request credentials together.
+	// Older configurations are verified lazily, without claiming their downloads.
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
+	cfg := s.ensureDownloadOwner()
+	scope := cfg.progressScope()
+
 	if lb, ok := s.state.GetLocalBook(req.FileID); ok {
+		if scope == "" || lb.ProgressScope != scope {
+			writeErr(w, 409, "Ya hay una copia de ese archivo en Descargas para otra cuenta o sin propietario verificado. Puedes leerla sin sincronizar o retirarla de Descargas y descargarla de nuevo desde esta cuenta.")
+			return
+		}
 		writeJSON(w, 200, map[string]any{"alreadyDownloaded": true, "book": lb})
 		return
 	}
@@ -662,7 +714,7 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		dest := s.state.BookFilePath(req.BookID, req.FileID, req.Format)
-		size, err := s.client.DownloadFile(req.FileID, dest, func(dl, total int64) {
+		size, err := s.client.DownloadFile(cfg, req.FileID, dest, func(dl, total int64) {
 			pct := 0
 			if total > 0 {
 				pct = int(dl * 100 / total)
@@ -685,8 +737,8 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		// Cache cover too if available
-		if req.HasCover {
+		// Never attach a different account's cover after an account switch.
+		if req.HasCover && scope != "" && s.cfg.Get().progressScope() == scope {
 			if _, cerr := os.Stat(s.state.CoverFilePath(req.BookID)); cerr != nil {
 				if raw, _, ferr := s.client.FetchCoverBytes(req.BookID); ferr == nil && len(raw) > 0 {
 					_ = s.state.SaveCover(req.BookID, OptimizeCoverForEInk(raw))
@@ -694,17 +746,18 @@ func (s *Server) handleDownloadStart(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = s.state.PutLocalBook(&LocalBook{
-			BookID:       req.BookID,
-			FileID:       req.FileID,
-			Format:       req.Format,
-			Title:        req.Title,
-			Authors:      req.Authors,
-			SeriesName:   req.SeriesName,
-			SeriesIndex:  req.SeriesIndex,
-			FilePath:     dest,
-			SizeBytes:    size,
-			HasCover:     req.HasCover,
-			DownloadedAt: time.Now().UTC(),
+			ProgressScope: scope,
+			BookID:        req.BookID,
+			FileID:        req.FileID,
+			Format:        req.Format,
+			Title:         req.Title,
+			Authors:       req.Authors,
+			SeriesName:    req.SeriesName,
+			SeriesIndex:   req.SeriesIndex,
+			FilePath:      dest,
+			SizeBytes:     size,
+			HasCover:      req.HasCover,
+			DownloadedAt:  time.Now().UTC(),
 		})
 		s.state.SetDownloadStatus(&DownloadStatus{
 			BookID:     req.BookID,
@@ -748,6 +801,8 @@ func (s *Server) handleDeleteLocal(w http.ResponseWriter, r *http.Request, fileI
 		writeErr(w, 405, "method not allowed")
 		return
 	}
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
 	s.epub.Evict(fileID)
 	if err := s.state.DeleteLocalBook(fileID); err != nil {
 		writeErr(w, 500, err.Error())
@@ -771,12 +826,13 @@ func parseTimeSafe(iso string) time.Time {
 
 func (s *Server) applyRemoteToLocal(lb *LocalBook, remote *ReadingProgressEntry) *LocalProgress {
 	lp := &LocalProgress{
-		BookID:       lb.BookID,
-		FileID:       lb.FileID,
-		Format:       lb.Format,
-		Percentage:   remote.Percentage,
-		Dirty:        false,
-		LastSyncedAt: time.Now().UTC().Format(time.RFC3339),
+		ProgressScope: lb.ProgressScope,
+		BookID:        lb.BookID,
+		FileID:        lb.FileID,
+		Format:        lb.Format,
+		Percentage:    remote.Percentage,
+		Dirty:         false,
+		LastSyncedAt:  time.Now().UTC().Format(time.RFC3339),
 	}
 	if remote.UpdatedAt != nil {
 		lp.UpdatedAt = *remote.UpdatedAt
@@ -820,14 +876,24 @@ func (s *Server) handleSyncBook(w http.ResponseWriter, r *http.Request, fileID i
 		return
 	}
 	s.state.TouchBookOpened(fileID)
-	if s.cfg.Get().LockscreenCover && lb.HasCover {
+	local, hasLocal := s.state.GetScopedProgress(lb.ProgressScope, fileID)
+
+	s.syncWriteMu.Lock()
+	cfg := s.cfg.Get()
+	scope := cfg.progressScope()
+	if scope == "" || scope != lb.ProgressScope {
+		s.syncWriteMu.Unlock()
+		writeJSON(w, 200, map[string]any{"online": false, "localOnly": true, "progress": local})
+		return
+	}
+	if cfg.LockscreenCover && lb.HasCover {
 		go func(bid int, title string) {
 			_ = s.lockscreen.FetchAndSaveCover(bid, title)
 		}(lb.BookID, lb.Title)
 	}
 
-	local, hasLocal := s.state.GetProgress(fileID)
 	remote, err := s.client.GetReadingProgress(fileID)
+	s.syncWriteMu.Unlock()
 	if err != nil {
 		// Offline: return local progress cleanly
 		writeJSON(w, 200, map[string]any{
@@ -850,7 +916,7 @@ func (s *Server) handleSyncBook(w http.ResponseWriter, r *http.Request, fileID i
 
 	if hasLocal && local.Dirty && localTime.After(remoteTime) {
 		result, confirmed, err := s.pushOneProgress(local)
-		updatedLocal, _ := s.state.GetProgress(fileID)
+		updatedLocal, _ := s.state.GetScopedProgress(lb.ProgressScope, fileID)
 		synced := "pending"
 		remoteNewer := confirmed && result.Status == "superseded"
 		if confirmed && updatedLocal != nil && !updatedLocal.Dirty {
@@ -886,7 +952,7 @@ func (s *Server) handleSyncBook(w http.ResponseWriter, r *http.Request, fileID i
 				})
 				return
 			}
-			local, _ = s.state.GetProgress(fileID)
+			local, _ = s.state.GetScopedProgress(lb.ProgressScope, fileID)
 		}
 	}
 
@@ -951,7 +1017,7 @@ func (s *Server) applyProgressResult(sent *LocalProgress, result ReadingProgress
 		return s.state.ReplaceProgressIfCurrent(sent, &done)
 	case "superseded":
 		lb, ok := s.state.GetLocalBook(sent.FileID)
-		if !ok {
+		if !ok || lb.ProgressScope != sent.ProgressScope {
 			return false, fmt.Errorf("no se pudo recuperar el progreso remoto del archivo %d", sent.FileID)
 		}
 		return s.state.ReplaceProgressIfCurrent(sent, s.applyRemoteToLocal(lb, &result.Progress))
@@ -964,8 +1030,12 @@ func (s *Server) pushOneProgress(lp *LocalProgress) (*ReadingProgressWriteResult
 	s.syncWriteMu.Lock()
 	defer s.syncWriteMu.Unlock()
 
+	scope := s.cfg.Get().progressScope()
+	if scope == "" || lp.ProgressScope != scope {
+		return nil, false, nil
+	}
 	// A newer local save can overtake us while we wait for another write.
-	current, ok := s.state.GetProgress(lp.FileID)
+	current, ok := s.state.GetScopedProgress(scope, lp.FileID)
 	if !ok || *current != *lp {
 		return nil, false, nil
 	}
@@ -985,7 +1055,7 @@ func (s *Server) flushDirtyProgress() (int, error) {
 	s.syncWriteMu.Lock()
 	defer s.syncWriteMu.Unlock()
 
-	dirty := s.state.DirtyProgressList()
+	dirty := s.state.DirtyProgressList(s.cfg.Get().progressScope())
 	if len(dirty) == 0 {
 		return 0, nil
 	}
@@ -1043,11 +1113,15 @@ func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	req.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	req.Dirty = true
-	if err := s.state.SaveProgress(&req); err != nil {
+	if err := s.state.SaveBookProgress(&req); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 
+	if req.ProgressScope == "" || req.ProgressScope != s.cfg.Get().progressScope() {
+		writeJSON(w, 200, map[string]any{"savedLocal": true, "syncedRemote": false, "localOnly": true})
+		return
+	}
 	syncNow := r.URL.Query().Get("sync") != "0"
 	if !syncNow {
 		writeJSON(w, 200, map[string]any{"savedLocal": true, "syncedRemote": false})
@@ -1064,7 +1138,7 @@ func (s *Server) handleSaveProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	superseded := confirmed && res.Status == "superseded"
-	updated, _ := s.state.GetProgress(req.FileID)
+	updated, _ := s.state.GetScopedProgress(req.ProgressScope, req.FileID)
 	writeJSON(w, 200, map[string]any{
 		"savedLocal":   true,
 		"syncedRemote": confirmed && updated != nil && !updated.Dirty,
@@ -1086,8 +1160,65 @@ func (s *Server) handleSyncFlush(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"ok":          true,
 		"syncedCount": n,
-		"pendingSync": len(s.state.DirtyProgressList()),
+		"pendingSync": len(s.state.DirtyProgressList(s.cfg.Get().progressScope())),
 	})
+}
+
+// ensureDownloadOwner is used with syncWriteMu held. It verifies pre-upgrade
+// credentials but does not migrate or upload any previous queue entries.
+func (s *Server) ensureDownloadOwner() Config {
+	cfg := s.cfg.Get()
+	if cfg.progressScope() == "" {
+		if me, err := s.client.AuthMe(); err == nil {
+			_ = s.rememberProgressOwner(me)
+		}
+		cfg = s.cfg.Get()
+	}
+	return cfg
+}
+
+func (s *Server) handleAdoptLegacyProgress(w http.ResponseWriter, r *http.Request, fileID int) {
+	if r.Method != "POST" {
+		writeErr(w, 405, "method not allowed")
+		return
+	}
+	lb, ok := s.state.GetLocalBook(fileID)
+	if !ok || lb.ProgressScope != "" {
+		writeErr(w, 409, "la descarga no está disponible para vincular")
+		return
+	}
+
+	s.syncWriteMu.Lock()
+	cfg := s.ensureDownloadOwner()
+	scope := cfg.progressScope()
+	s.syncWriteMu.Unlock()
+	if scope == "" {
+		writeErr(w, 401, "no se pudo verificar la cuenta de BookOrbit")
+		return
+	}
+
+	matches, err := s.client.MatchesDownloadedFile(cfg, fileID, lb.FilePath)
+	if err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	if !matches {
+		writeErr(w, 409, "el archivo de BookOrbit no coincide con la descarga local; no se ha cambiado nada")
+		return
+	}
+
+	s.syncWriteMu.Lock()
+	defer s.syncWriteMu.Unlock()
+	current := s.cfg.Get()
+	if !current.sameAuthSession(cfg) || current.progressScope() != scope {
+		writeErr(w, 409, "la cuenta cambió durante la comprobación")
+		return
+	}
+	if err := s.state.AdoptLegacyProgress(fileID, lb.FilePath, scope); err != nil {
+		writeErr(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 // ---- Local EPUB & PDF endpoints ----
@@ -1102,6 +1233,10 @@ func (s *Server) handleLocalBookRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(parts) == 2 && parts[1] == "adopt-progress" {
+		s.handleAdoptLegacyProgress(w, r, fileID)
+		return
+	}
 	if len(parts) == 1 && (r.Method == "DELETE" || r.Method == "POST") {
 		s.handleDeleteLocal(w, r, fileID)
 		return
@@ -1251,9 +1386,7 @@ func (s *Server) handleLockscreen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Enabled != nil {
-		cfg := s.cfg.Get()
-		cfg.LockscreenCover = *req.Enabled
-		_ = s.cfg.Save(cfg)
+		_, _ = s.cfg.Mutate(func(cfg *Config) bool { cfg.LockscreenCover = *req.Enabled; return true })
 		if *req.Enabled {
 			_ = s.lockscreen.Enable()
 		} else {
@@ -1266,10 +1399,8 @@ func (s *Server) handleLockscreen(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Automatically enable lockscreen mode if user explicitly picked a cover
-		cfg := s.cfg.Get()
-		if !cfg.LockscreenCover {
-			cfg.LockscreenCover = true
-			_ = s.cfg.Save(cfg)
+		if !s.cfg.Get().LockscreenCover {
+			_, _ = s.cfg.Mutate(func(cfg *Config) bool { cfg.LockscreenCover = true; return true })
 			_ = s.lockscreen.Enable()
 		}
 	}

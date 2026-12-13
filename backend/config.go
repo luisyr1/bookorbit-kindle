@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +24,9 @@ type ReaderPrefs struct {
 }
 
 type Config struct {
+	AuthEpoch       uint64      `json:"authEpoch,omitempty"`
+	ProgressUserID  int         `json:"progressUserId,omitempty"`
+	ProgressBinding string      `json:"progressBinding,omitempty"`
 	ServerURL       string      `json:"serverUrl"`
 	AuthMode        string      `json:"authMode"` // "apikey" or "password"
 	APIKey          string      `json:"apiKey"`
@@ -111,8 +117,66 @@ func (cs *ConfigStore) Save(c Config) error {
 	if c.DeviceLabel == "" {
 		c.DeviceLabel = "Kindle"
 	}
+	if err := atomicWriteJSON(cs.path, c); err != nil {
+		return err
+	}
 	cs.cfg = c
-	return atomicWriteJSON(cs.path, cs.cfg)
+	return nil
+}
+
+// Mutate updates fields without overwriting settings committed concurrently.
+func (cs *ConfigStore) Mutate(edit func(*Config) bool) (bool, error) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	next := cs.cfg
+	if !edit(&next) {
+		return false, nil
+	}
+	if err := atomicWriteJSON(cs.path, next); err != nil {
+		return false, err
+	}
+	cs.cfg = next
+	return true, nil
+}
+
+func (c Config) authBinding() string {
+	// All inputs are local, and the binding never leaves config.json. The
+	// binding prevents a manual USB edit of the credentials or URL from
+	// accidentally reusing another account's previously verified identity.
+	fields := []string{normalizeServerURL(c.ServerURL), c.AuthMode, c.APIKey, c.AccessToken, c.RefreshToken}
+	data, _ := json.Marshal(fields)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (c Config) progressScope() string {
+	if c.ServerURL == "" || c.ProgressUserID <= 0 || c.ProgressBinding != c.authBinding() {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d", normalizeServerURL(c.ServerURL), c.ProgressUserID)))
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *Config) verifyProgressOwner(id int) {
+	c.ProgressUserID = id
+	c.ProgressBinding = ""
+	if id > 0 {
+		c.ProgressBinding = c.authBinding()
+	}
+}
+
+func (c *Config) clearAuth() {
+	c.AuthEpoch++
+	c.APIKey = ""
+	c.AccessToken = ""
+	c.RefreshToken = ""
+	c.Username = ""
+	c.verifyProgressOwner(0)
+}
+
+func (c Config) sameAuthSession(other Config) bool {
+	return c.AuthEpoch == other.AuthEpoch && c.ServerURL == other.ServerURL && c.AuthMode == other.AuthMode &&
+		c.APIKey == other.APIKey && c.Username == other.Username
 }
 
 func (cs *ConfigStore) UpdateReader(r ReaderPrefs) error {
