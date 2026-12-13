@@ -518,7 +518,7 @@ func urlPathEscapeSegments(p string) string {
 }
 
 // ParseSpineFromCFI extracts 0-based spineIndex from an EPUB CFI like "epubcfi(/6/14!/4/2/...)".
-var cfiSpineRe = regexp.MustCompile(`epubcfi\(/6/(\d+)!`)
+var cfiSpineRe = regexp.MustCompile(`epubcfi\(/6/(\d+)(?:\[(?:\^.|[^\[\]^])*\])?!`)
 
 func ParseSpineFromCFI(cfi string) (int, bool) {
 	m := cfiSpineRe.FindStringSubmatch(cfi)
@@ -532,7 +532,7 @@ func ParseSpineFromCFI(cfi string) (int, bool) {
 	return (step / 2) - 1, true
 }
 
-// ResolvePosition maps server CFI + percentage to exact (chapterIndex, chapterFrac).
+// ResolvePosition picks the chapter and a percentage fallback; the reader resolves text offsets after layout.
 func (ep *openedEpub) ResolvePosition(cfi string, pct float64) (int, float64) {
 	if len(ep.meta.Spine) == 0 {
 		return 0, 0
