@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 FBINK_REF="f562bc15a606524694a6d885bed5d83d03c7eb23"
+MUPDF_VERSION="1.24.10-r0"
 mkdir -p "$DIST_DIR/bookorbit/bin" "$DIST_DIR/bookorbit/ui"
 
 if command -v podman >/dev/null 2>&1; then
@@ -30,15 +31,16 @@ echo "==> 1. Building bookorbitd (ARMv7 static for Kindle 5.16.3+ + host binary)
   '
 
 echo "==> 2. Extracting isolated ARMv7 mutool bundle (for Kindle PDF rendering)..."
-if [ ! -f "$DIST_DIR/bookorbit/bin/mupdf/mutool" ] || [ ! -s "$DIST_DIR/bookorbit/bin/mupdf/alpine-packages.txt" ]; then
+if [ ! -f "$DIST_DIR/bookorbit/bin/mupdf/mutool" ] || ! grep -Fqx "mupdf-tools-$MUPDF_VERSION" "$DIST_DIR/bookorbit/bin/mupdf/alpine-packages.txt" 2>/dev/null; then
   rm -rf "$DIST_DIR/bookorbit/bin/mupdf"
   mkdir -p "$DIST_DIR/bookorbit/bin/mupdf"
   "$CONTAINER_CMD" run --rm --platform linux/arm/v7 \
     -v "$DIST_DIR/bookorbit/bin/mupdf:/out:Z" \
+    -e "MUPDF_VERSION=$MUPDF_VERSION" \
     docker.io/library/alpine:3.21 \
     sh -c '
       set -e
-      apk add --no-cache mupdf-tools >/dev/null
+      apk add --no-cache "mupdf-tools=$MUPDF_VERSION" >/dev/null
       cp -L /usr/bin/mutool /out/mutool
       cp -L /lib/ld-musl-armhf.so.1 /out/ld-musl-armhf.so.1
       for lib in $(ldd /usr/bin/mutool | awk "/=>/ {print \$3}" | sort -u); do
