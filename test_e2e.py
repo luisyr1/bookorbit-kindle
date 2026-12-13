@@ -172,7 +172,7 @@ def main():
             assert png[:8] == b"\x89PNG\r\n\x1a\n", "not a valid PNG"
         print(f"[PASS] ARMv7 mutool PDF render + auto-crop: {pm['meta']['pageCount']} pages, page 1 PNG = {len(png)} bytes")
 
-        # Verify local progress save & offline queue
+        # Legacy fixture without verified ownership stays local.
         req = urllib.request.Request(
             base + "/api/sync/progress?sync=0",
             data=json.dumps({"bookId": 10, "fileId": 101, "format": "epub", "percentage": 42.5, "cfi": "epubcfi(/6/4!/4/2/1:0)", "chapterIndex": 1, "chapterFrac": 0.2}).encode(),
@@ -181,10 +181,14 @@ def main():
         )
         with urllib.request.urlopen(req, timeout=5) as r:
             sr = json.loads(r.read().decode())
-            assert sr["savedLocal"] is True
+            assert sr["savedLocal"] is True and sr["localOnly"] is True
         h2 = get_json(base + "/api/health")
-        assert h2["pendingSync"] == 1, h2
-        print("[PASS] Local progress + offline sync queue verified (pendingSync=1)")
+        assert h2["pendingSync"] == 0, h2
+        restored = get_json(base + "/api/local/101/epub/meta")["progress"]
+        assert restored["cfi"] == "epubcfi(/6/4!/4/2/1:0)", restored
+        with open(os.path.join(data_dir, "state.json")) as f:
+            assert json.load(f)["progress"]["101"]["dirty"] is True
+        print("[PASS] Legacy progress is saved locally, not added to an account queue")
 
         ls = get_json(base + "/api/lockscreen")
         assert "enabled" in ls and "supported" in ls, ls

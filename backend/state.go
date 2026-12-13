@@ -10,34 +10,36 @@ import (
 )
 
 type LocalBook struct {
-	BookID         int       `json:"bookId"`
-	FileID         int       `json:"fileId"`
-	Format         string    `json:"format"` // "epub" or "pdf"
-	Title          string    `json:"title"`
-	Authors        []string  `json:"authors"`
-	SeriesName     string    `json:"seriesName,omitempty"`
-	SeriesIndex    any       `json:"seriesIndex,omitempty"`
-	FilePath       string    `json:"filePath"`
-	SizeBytes      int64     `json:"sizeBytes"`
-	HasCover       bool      `json:"hasCover"`
-	DownloadedAt   time.Time `json:"downloadedAt"`
-	LastOpenedAt   time.Time `json:"lastOpenedAt,omitempty"`
+	ProgressScope string    `json:"progressScope,omitempty"`
+	BookID        int       `json:"bookId"`
+	FileID        int       `json:"fileId"`
+	Format        string    `json:"format"` // "epub" or "pdf"
+	Title         string    `json:"title"`
+	Authors       []string  `json:"authors"`
+	SeriesName    string    `json:"seriesName,omitempty"`
+	SeriesIndex   any       `json:"seriesIndex,omitempty"`
+	FilePath      string    `json:"filePath"`
+	SizeBytes     int64     `json:"sizeBytes"`
+	HasCover      bool      `json:"hasCover"`
+	DownloadedAt  time.Time `json:"downloadedAt"`
+	LastOpenedAt  time.Time `json:"lastOpenedAt,omitempty"`
 }
 
 type LocalProgress struct {
-	BookID       int     `json:"bookId"`
-	FileID       int     `json:"fileId"`
-	Format       string  `json:"format"`
-	Percentage   float64 `json:"percentage"` // 0..100
-	CFI          string  `json:"cfi,omitempty"`
-	ChapterIndex int     `json:"chapterIndex"`
-	ChapterFrac  float64 `json:"chapterFrac"` // 0..1 within chapter
-	Page         int     `json:"page"`        // 1-based for PDF
-	TotalPages   int     `json:"totalPages"`  // for PDF
-	UpdatedAt    string  `json:"updatedAt"`   // RFC3339 UTC
-	Revision     uint64  `json:"revision,omitempty"`
-	Dirty        bool    `json:"dirty"` // needs push to server
-	LastSyncedAt string  `json:"lastSyncedAt,omitempty"`
+	ProgressScope string  `json:"progressScope,omitempty"`
+	BookID        int     `json:"bookId"`
+	FileID        int     `json:"fileId"`
+	Format        string  `json:"format"`
+	Percentage    float64 `json:"percentage"` // 0..100
+	CFI           string  `json:"cfi,omitempty"`
+	ChapterIndex  int     `json:"chapterIndex"`
+	ChapterFrac   float64 `json:"chapterFrac"` // 0..1 within chapter
+	Page          int     `json:"page"`        // 1-based for PDF
+	TotalPages    int     `json:"totalPages"`  // for PDF
+	UpdatedAt     string  `json:"updatedAt"`   // RFC3339 UTC
+	Revision      uint64  `json:"revision,omitempty"`
+	Dirty         bool    `json:"dirty"` // needs push to server
+	LastSyncedAt  string  `json:"lastSyncedAt,omitempty"`
 }
 
 type DownloadStatus struct {
@@ -52,7 +54,7 @@ type DownloadStatus struct {
 
 type StateFile struct {
 	Books    map[string]*LocalBook     `json:"books"`    // keyed by strconv(fileId)
-	Progress map[string]*LocalProgress `json:"progress"` // keyed by strconv(fileId)
+	Progress map[string]*LocalProgress `json:"progress"` // keyed by scope and fileId; legacy keys are local-only
 }
 
 type StateStore struct {
@@ -194,10 +196,31 @@ func (s *StateStore) DeleteLocalBook(fileID int) error {
 	return s.saveLocked()
 }
 
+func progressKey(scope string, fileID int) string {
+	if scope == "" {
+		return keyFor(fileID)
+	}
+	return scope + ":" + keyFor(fileID)
+}
+
 func (s *StateStore) GetProgress(fileID int) (*LocalProgress, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	p, ok := s.state.Progress[keyFor(fileID)]
+	scope := ""
+	if book := s.state.Books[keyFor(fileID)]; book != nil {
+		scope = book.ProgressScope
+	}
+	return s.getScopedProgressLocked(scope, fileID)
+}
+
+func (s *StateStore) GetScopedProgress(scope string, fileID int) (*LocalProgress, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.getScopedProgressLocked(scope, fileID)
+}
+
+func (s *StateStore) getScopedProgressLocked(scope string, fileID int) (*LocalProgress, bool) {
+	p, ok := s.state.Progress[progressKey(scope, fileID)]
 	if !ok {
 		return nil, false
 	}
@@ -208,7 +231,23 @@ func (s *StateStore) GetProgress(fileID int) (*LocalProgress, bool) {
 func (s *StateStore) SaveProgress(p *LocalProgress) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := keyFor(p.FileID)
+	return s.saveProgressLocked(p)
+}
+
+func (s *StateStore) SaveBookProgress(p *LocalProgress) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Derive scope in the same critical section as saving, so adoption
+	// cannot interleave with a page turn.
+	p.ProgressScope = ""
+	if book := s.state.Books[keyFor(p.FileID)]; book != nil {
+		p.ProgressScope = book.ProgressScope
+	}
+	return s.saveProgressLocked(p)
+}
+
+func (s *StateStore) saveProgressLocked(p *LocalProgress) error {
+	key := progressKey(p.ProgressScope, p.FileID)
 	prev := s.state.Progress[key]
 	cp := *p
 	if cp.UpdatedAt == "" {
@@ -244,7 +283,7 @@ func (s *StateStore) commitProgressLocked(key string, prev, next *LocalProgress)
 func (s *StateStore) ReplaceProgressIfCurrent(expected, replacement *LocalProgress) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := keyFor(replacement.FileID)
+	key := progressKey(replacement.ProgressScope, replacement.FileID)
 	current := s.state.Progress[key]
 	if expected == nil {
 		if current != nil {
@@ -260,12 +299,49 @@ func (s *StateStore) ReplaceProgressIfCurrent(expected, replacement *LocalProgre
 	return true, nil
 }
 
-func (s *StateStore) DirtyProgressList() []*LocalProgress {
+// AdoptLegacyProgress is only called after an explicit authenticated match.
+func (s *StateStore) AdoptLegacyProgress(fileID int, path, scope string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := keyFor(fileID)
+	book := s.state.Books[key]
+	if scope == "" || book == nil || book.FilePath != path || book.ProgressScope != "" {
+		return fmt.Errorf("la descarga local ha cambiado")
+	}
+	scopedKey := progressKey(scope, fileID)
+	if s.state.Progress[scopedKey] != nil {
+		return fmt.Errorf("ya hay progreso para esa cuenta; se conserva el local sin vincular")
+	}
+	scopedBook := *book
+	scopedBook.ProgressScope = scope
+	s.state.Books[key] = &scopedBook
+	if old := s.state.Progress[key]; old != nil {
+		scopedProgress := *old
+		scopedProgress.ProgressScope = scope
+		scopedProgress.Revision = 1
+		// Retain the real reading date so an older Kindle position cannot
+		// win against newer remote progress merely because it was linked now.
+		scopedProgress.Dirty = !parseTimeSafe(scopedProgress.UpdatedAt).IsZero()
+		scopedProgress.LastSyncedAt = ""
+		s.state.Progress[scopedKey] = &scopedProgress
+	}
+	if err := s.saveLocked(); err != nil {
+		s.state.Books[key] = book
+		delete(s.state.Progress, scopedKey)
+		return err
+	}
+	return nil
+}
+
+func (s *StateStore) DirtyProgressList(scope string) []*LocalProgress {
+	if scope == "" {
+		return nil
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []*LocalProgress
 	for _, p := range s.state.Progress {
-		if p.Dirty {
+		if p.Dirty && p.ProgressScope == scope {
 			cp := *p
 			out = append(out, &cp)
 		}
