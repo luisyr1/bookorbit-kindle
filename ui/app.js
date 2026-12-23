@@ -156,6 +156,7 @@
       cb("No se pudo conectar con bookorbitd local");
     };
     xhr.send(body !== null && body !== undefined ? JSON.stringify(body) : null);
+    return xhr;
   }
 
   function coverHtml(book) {
@@ -257,13 +258,16 @@
     if(!mode && $("ending"))$("ending").className="reader-drawer hidden";
     jumps=[]; toolsSerial++;
     if($("reader-tools"))$("reader-tools").className="reader-drawer hidden";
+    stopNativePageButtons();
     appState.readerMode = mode;
     setupKindleChrome();
+    startNativePageButtons();
   }
 
   if (window.kindle && window.kindle.appmgr) {
     window.kindle.appmgr.ongo = function () {
       setupKindleChrome();
+      startNativePageButtons();
     };
   }
 
@@ -1004,6 +1008,7 @@
           '<div class="update-action"><button id="check-update" class="btn btn-outline btn-sm">Buscar actualización</button></div>' +
         '</div>' +
         '<div class="system-actions">' +
+        (window.kindle && LOCAL_SESSION ? '<div><button id="btn-native-page-buttons" class="btn btn-outline btn-sm btn-block">' + nativePageButtonLabel() + '</button><p>Modo experimental si los botones laterales no responden.</p></div>' : "") +
         '<div><button id="btn-cfg-sync" class="btn btn-outline btn-sm btn-block">Sincronizar avances</button></div>' +
         '<div><button id="btn-cfg-cache" class="btn btn-outline btn-sm btn-block">Limpiar caché</button></div>' +
         '<div><button id="btn-cfg-logout" class="btn btn-outline btn-sm btn-block">Cerrar sesión</button></div>' +
@@ -1027,6 +1032,13 @@
         $("return-settings").onclick=function(){section("");};
       }
       settingsTools();
+      if (window.kindle && LOCAL_SESSION && $("btn-native-page-buttons")) {
+        $("btn-native-page-buttons").onclick = function () {
+          nativeButtonsEnabled = !nativeButtonsEnabled;
+          try { window.localStorage.setItem("bookorbit.nativePageButtons", nativeButtonsEnabled ? "1" : "0"); } catch (ignored) {}
+          this.textContent = nativePageButtonLabel();
+        };
+      }
       if (connected) $("cfg-account-toggle").onclick = function () {
         var form = $("cfg-account");
         var expand = form.className === "hidden";
@@ -2326,6 +2338,69 @@
 
   // ===== PAGE-TURN DISPATCH (Physical Oasis Buttons & Swipes Work Everywhere!) =====
 
+  // Mesquite may not forward GPIO page buttons as browser events. The
+  // optional native path watches just the dedicated button device through
+  // the authenticated local daemon, and only during an active reading view.
+  var nativeButtonsEnabled = false;
+  try { nativeButtonsEnabled = window.localStorage.getItem("bookorbit.nativePageButtons") === "1"; } catch (ignored) {}
+  var nativeButtonsRun = 0, nativeButtonsXHR = null, nativeButtonsTimer = null, nativeButtonsActive = false;
+
+  function nativePageButtonLabel() {
+    return "Botones físicos nativos: " + (nativeButtonsEnabled ? "activados" : "desactivados");
+  }
+
+  function nativeButtonsWanted() {
+    return !!(nativeButtonsEnabled && window.kindle && LOCAL_SESSION && appState.readerMode &&
+      !document.hidden && !document.webkitHidden);
+  }
+
+  function stopNativePageButtons() {
+    nativeButtonsRun++;
+    nativeButtonsActive = false;
+    if (nativeButtonsTimer !== null) clearTimeout(nativeButtonsTimer);
+    nativeButtonsTimer = null;
+    var xhr = nativeButtonsXHR;
+    nativeButtonsXHR = null;
+    if (xhr && xhr.abort) xhr.abort();
+  }
+
+  function editingInput() {
+    var el = document.activeElement;
+    return !!(el && (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable));
+  }
+
+  function startNativePageButtons() {
+    if (!nativeButtonsWanted() || nativeButtonsActive) return;
+    var run = ++nativeButtonsRun, pauses = 0;
+    nativeButtonsActive = true;
+    function poll() {
+      nativeButtonsTimer = null;
+      if (run !== nativeButtonsRun || !nativeButtonsWanted()) {
+        if (run === nativeButtonsRun) stopNativePageButtons();
+        return;
+      }
+      nativeButtonsXHR = apiReq("GET", "/api/page-buttons", null, function (err, result) {
+        if (run !== nativeButtonsRun) return;
+        nativeButtonsXHR = null;
+        if (!nativeButtonsWanted()) { stopNativePageButtons(); return; }
+        pauses = result && result.paused ? pauses + 1 : 0;
+        if (err || !result || !result.supported || pauses >= 3) {
+          stopNativePageButtons();
+          showToast("Botones nativos no disponibles. Se mantiene el control de pantalla.");
+          return;
+        }
+        var ready = appState.readerMode === "epub" ? epubState.chapterData : pdfState.meta;
+        if (ready && !editingInput()) {
+          if (result.direction === 1) handlePageForward();
+          else if (result.direction === -1) handlePageBack();
+        }
+        nativeButtonsTimer = setTimeout(poll, result.paused ? 1500 : 0);
+      });
+    }
+    poll();
+  }
+
+
   function scrollPanel() {
     function visible(id) {
       var panel = $(id);
@@ -2518,17 +2593,24 @@
     // Physical Oasis page-turn buttons (mousewheel)
     window.addEventListener("mousewheel", function (e) {
       var delta = e.wheelDeltaY || e.wheelDelta;
-      if (!delta) return;
+      if (!delta || editingInput()) return;
       e.preventDefault();
+      if (nativeButtonsActive) return;
       if (delta < 0) handlePageForward();
       else handlePageBack();
     });
 
     // Keyboard navigation
     window.addEventListener("keydown", function (e) {
-      if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT")) return;
-      if (e.keyCode === 39 || e.keyCode === 34) { e.preventDefault(); handlePageForward(); }
-      else if (e.keyCode === 37 || e.keyCode === 33) { e.preventDefault(); handlePageBack(); }
+      if (editingInput()) return;
+      if (e.keyCode === 39 || e.keyCode === 34 || e.key === "PageDown" || e.key === "ArrowRight") {
+        e.preventDefault();
+        if (!nativeButtonsActive) handlePageForward();
+      }
+      else if (e.keyCode === 37 || e.keyCode === 33 || e.key === "PageUp" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (!nativeButtonsActive) handlePageBack();
+      }
       else if (e.keyCode === 27) {
         if ($("reader-tools").className.indexOf("hidden") < 0) closeTool();
         else if ($("marks-panel").className.indexOf("hidden") < 0) $("marks-close").onclick();
@@ -2537,6 +2619,13 @@
         else closeBookModal();
       }
     });
+
+    function nativeButtonsVisibility() {
+      if (document.hidden || document.webkitHidden) stopNativePageButtons();
+      else startNativePageButtons();
+    }
+    document.addEventListener("visibilitychange", nativeButtonsVisibility);
+    document.addEventListener("webkitvisibilitychange", nativeButtonsVisibility);
 
     // Keep dragging native. For a quick flick on slow e-ink WebKit, top
     // up the distance once on release instead of repainting every touchmove.

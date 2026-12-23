@@ -165,3 +165,9 @@ La última versión estable incluye las anteriores. Desde la 1.2.0 se puede inst
 - Al avanzar desde la última página, pulsa **Terminar y valorar → Guardar y cerrar**. Es un registro local por cuenta. No cambia la valoración ni el estado de lectura en el servidor. La opción de continuar la saga también se puede usar por separado.
 - **Ajustes → Mi lectura y avisos** muestra el calendario, la racha y la velocidad aproximada del dispositivo. Objetivos, terminados, valoraciones, deseos y automatizaciones se guardan en este Kindle por cuenta verificada. La racha sigue vigente hasta el final del día siguiente a la última lectura.
 - **Automatizaciones** permite descargar el tomo siguiente de la biblioteca al registrar el final o retirar la copia local si se ha confirmado el progreso final. Ambas opciones se inician desactivadas. Con conexión, la aplicación reintenta los avances pendientes y al arrancar comprueba si hay una actualización en GitHub. La instalación requiere confirmación.
+
+### Lectura inmersiva y botones físicos (experimental)
+
+En firmware con Decanter Chrome se solicita ocultar el título nativo durante la lectura. Toca el centro para recuperar los controles y vuelve a tocarlo para ocultarlos. La franja del reloj y la batería depende del firmware. En firmware antiguo se conserva el menú habitual.
+
+Si los botones del Oasis no llegan a Mesquite, activa **Ajustes → Sistema y actualizaciones → Botones físicos nativos**. Este modo experimental recibe únicamente los pulsos de avanzar/retroceder del dispositivo GPIO dedicado mientras BookOrbit está en primer plano y hay un libro abierto. No cambia la configuración global, no captura el teclado ni registra eventos. Está desactivado de inicio y se vuelve al manejo habitual si el dispositivo no admite esta vía. Comprueba primero con un libro de prueba.

@@ -120,3 +120,57 @@ for (const message of legacyMessages) {
   assert.equal(message.data.searchBar.clientParams.profile.buttons[0].id, "menu");
 }
 console.log("Native title requests on EPUB/PDF HUD transitions, restore on exit and legacy fallback OK");
+
+// Native reader fallback uses one bounded poll, ignores stale replies and
+// restores the normal input route when the device reports unsupported.
+const nativeRequests = [], nativeTimers = [], nativeTurns = [], nativeNotices = [];
+const nativeContext = {
+  window: {location: {protocol:"file:"}, BOOKORBIT_LOCAL_SESSION:"test",
+    kindle:{}, localStorage:{getItem(){return "1";}}},
+  document:{getElementById(){return {};}},
+  setTimeout(fn){nativeTimers.push(fn);return nativeTimers.length;}, clearTimeout(){},
+  nativeRequests, nativeTurns, nativeNotices
+};
+vm.runInNewContext(source.replace(init, `
+  apiReq = function(method,url,data,reply) {
+    var req={method,url,reply,aborted:false,abort:function(){this.aborted=true;}};
+    nativeRequests.push(req);return req;
+  };
+  showToast=function(msg){nativeNotices.push(msg);};
+  handlePageForward=function(){nativeTurns.push(1);};
+  handlePageBack=function(){nativeTurns.push(-1);};
+  globalThis.reader={appState,epubState,pdfState,startNativePageButtons,stopNativePageButtons,
+    active:function(){return nativeButtonsActive;}};
+`), nativeContext);
+const nr = nativeContext.reader;
+nr.startNativePageButtons();
+assert.equal(nativeRequests.length,0,"No native polling outside the reader");
+nr.appState.readerMode="epub";
+nr.epubState.chapterData={title:"Test"};
+nr.startNativePageButtons();
+nr.startNativePageButtons();
+assert.equal(nativeRequests.length,1,"Only one outstanding native poll");
+assert.equal(nativeRequests[0].url,"/api/page-buttons");
+assert.equal(nr.active(),true);
+nativeRequests.shift().reply(null,{supported:true,direction:1});
+assert.deepEqual(nativeTurns,[1]);
+nativeTimers.shift()();
+nativeRequests.shift().reply(null,{supported:true,direction:-1});
+assert.deepEqual(nativeTurns,[1,-1]);
+nativeTimers.shift()();
+const staleNative=nativeRequests.shift();
+nr.stopNativePageButtons();
+assert.equal(staleNative.aborted,true);
+staleNative.reply(null,{supported:true,direction:1});
+assert.deepEqual(nativeTurns,[1,-1],"A late reply cannot turn a page");
+assert.equal(nr.active(),false);
+nr.appState.readerMode="pdf";
+nr.pdfState.meta={pageCount:5};
+nr.startNativePageButtons();
+nativeRequests.shift().reply(null,{supported:false});
+assert.equal(nr.active(),false);
+assert.match(nativeNotices.pop(),/no disponibles/);
+nativeContext.document.hidden=true;
+nr.startNativePageButtons();
+assert.equal(nativeRequests.length,0,"No background poll");
+console.log("Native button fallback, foreground reader lifecycle, direction, cancellation and graceful fallback OK");
