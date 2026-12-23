@@ -206,9 +206,14 @@
       };
 
       if (window.kindle.chrome && window.kindle.chrome.isDecanterChromeEnabled) {
+        // Mesquite's native title is outside the HTML viewport. Use the
+        // blank chrome template only while the reader controls are closed.
+        // Older firmware may still reserve space for the system status bar.
+        var readingWithoutHud = (appState.readerMode === "epub" && !epubState.hudOpen) ||
+          (appState.readerMode === "pdf" && !pdfState.hudOpen);
         window.kindle.messaging.sendMessage("com.lab126.chromebar", "configureChrome", {
           appId: "app.bookorbit.kindle",
-          topNavBar: {
+          topNavBar: readingWithoutHud ? { template: "blank" } : {
             template: "title",
             title: "BookOrbit",
             buttons: [
@@ -1601,13 +1606,13 @@
 
   function openEpubReader(book) {
     var openingRevision = ++progressRequestSerial;
+    epubState.hudOpen = false;
     setReaderMode("epub");
     epubState.book = book;
     epubState.chapterData = null;
     epubState.meta = null;
     epubState.textAnchor = "";
     var opening = ++epubState.chapterRequest;
-    epubState.hudOpen = false;
     epubState.lastSyncLabel = "";
     $("shell-view").className = "shell hidden";
     $("epub-view").className = "reader-shell";
@@ -2052,6 +2057,11 @@
 
   function toggleEpubHud(force) {
     var open = (typeof force === "boolean") ? force : !epubState.hudOpen;
+    var changed = epubState.hudOpen !== open;
+    // Capture the visible character before the native bar resizes the view.
+    if (changed && appState.readerMode === "epub" && epubState.chapterData && !epubState.textAnchor) {
+      epubState.textAnchor = epubAnchorAtPage();
+    }
     epubState.hudOpen = open;
     $("epub-hud-top").className = open ? "reader-hud-top" : "reader-hud-top hidden";
     $("epub-hud-bottom").className = open ? "reader-hud-bottom" : "reader-hud-bottom hidden";
@@ -2059,6 +2069,7 @@
       $("epub-aa-panel").className = "reader-panel hidden";
       $("epub-toc-panel").className = "reader-drawer hidden";
     }
+    if (changed && appState.readerMode === "epub") setupKindleChrome();
   }
 
   function buildEpubTOC() {
@@ -2098,6 +2109,7 @@
 
   function openPdfReader(book) {
     var openingRevision = ++progressRequestSerial;
+    pdfState.hudOpen = false;
     setReaderMode("pdf");
     pdfState.book = book;
     pdfState.meta = null;
@@ -2105,7 +2117,6 @@
     pdfState.totalPages = 1;
     $("pdf-img").onload = $("pdf-img").onerror = null;
     $("pdf-img").removeAttribute("src");
-    pdfState.hudOpen = false;
     pdfState.lastSyncLabel = "";
     $("shell-view").className = "shell hidden";
     $("pdf-view").className = "reader-shell";
@@ -2264,6 +2275,7 @@
 
   function togglePdfHud(force) {
     var open = (typeof force === "boolean") ? force : !pdfState.hudOpen;
+    var changed = pdfState.hudOpen !== open;
     pdfState.hudOpen = open;
     $("pdf-hud-top").className = open ? "reader-hud-top" : "reader-hud-top hidden";
     $("pdf-hud-bottom").className = open ? "reader-hud-bottom" : "reader-hud-bottom hidden";
@@ -2271,6 +2283,7 @@
       $("pdf-opt-panel").className = "reader-panel hidden";
       $("pdf-toc-panel").className = "reader-drawer hidden";
     }
+    if (changed && appState.readerMode === "pdf") setupKindleChrome();
   }
 
   function updatePdfOptsDOM() {
