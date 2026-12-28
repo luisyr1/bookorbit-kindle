@@ -72,7 +72,7 @@ assert.ok(source.includes(init));
 vm.runInNewContext(source.replace(init, [
   'globalThis.reader = { findAnchor, state: epubState, layout: layoutEpubColumns,',
   'pathForCFI: epubPathForCFI, buildCFI: buildEpubCFI,',
-  'capture: epubAnchorAtPage, fragment: epubFragmentRect };'
+  'capture: epubAnchorAtPage, fragment: epubFragmentRect, appState, toggleEpubHud };'
 ].join("\n")), ctx, { filename: "ui/app.js" });
 
 const reader = ctx.reader;
@@ -99,3 +99,28 @@ console.log("EPUB: exact location, reflow, legacy fallback and encoded fragments
 assert.equal(reader.findAnchor(root,"KlMn"),"/4/1:10");
 assert.equal(reader.findAnchor(root,".*"),"");
 console.log("Search resolves a literal query to a text position OK");
+
+// Simulate Mesquite reducing and expanding the viewport on HUD changes.
+reader.appState.readerMode = "epub";
+reader.state.chapterData = {startPct: 0, endPct: 20};
+const chromeTemplates = [];
+ctx.window.kindle = {
+  chrome: {isDecanterChromeEnabled: true},
+  messaging: { receiveMessage() {}, sendMessage(target, event, config) {
+    chromeTemplates.push(config.topNavBar.template);
+  }}
+};
+charsPerPage = 10;
+reader.layout(0.5, false);
+assert.equal(reader.capture(), "/4/1:20");
+reader.toggleEpubHud(true);
+assert.equal(reader.state.textAnchor, "/4/1:20");
+charsPerPage = 6;
+reader.layout(0.5, false, reader.state.textAnchor);
+assert.equal(reader.buildCFI(), cfi);
+reader.toggleEpubHud(false);
+charsPerPage = 10;
+reader.layout(0.5, false, reader.state.textAnchor);
+assert.equal(reader.buildCFI(), cfi);
+assert.deepEqual(chromeTemplates, ["title", "blank"]);
+console.log("Native chrome transitions preserve the EPUB character across viewport changes");

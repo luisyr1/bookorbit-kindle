@@ -16,6 +16,7 @@ import (
 )
 
 type Server struct {
+	pageButtonMu sync.Mutex
 	readingMu    sync.Mutex
 	updateMu     sync.Mutex
 	syncWriteMu  sync.Mutex
