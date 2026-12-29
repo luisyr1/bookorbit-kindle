@@ -131,7 +131,7 @@ func chapterText(raw string) string {
 			return text.String()
 		case html.TextToken:
 			text.Write(z.Text())
-		case html.EndTagToken, html.StartTagToken:
+		case html.EndTagToken, html.StartTagToken, html.SelfClosingTagToken:
 			name, _ := z.TagName()
 			switch string(name) {
 			case "p", "br", "div", "h1", "h2", "h3", "li":
@@ -139,6 +139,11 @@ func chapterText(raw string) string {
 			}
 		}
 	}
+}
+
+// BookOrbit may return a synopsis as HTML. The interface shows it as plain text.
+func plainText(raw string) string {
+	return strings.Join(strings.Fields(chapterText(raw)), " ")
 }
 
 // Search in short batches so the reader can cancel without indexing an entire book.

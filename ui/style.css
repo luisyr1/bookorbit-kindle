@@ -1179,6 +1179,11 @@ html, body {
 
 .epub-columns {
   height: 100%;
+  /* Older WebKit moves the first heading's margin outside the columns and clips
+     the last line. Content-box keeps the whole number of lines set by app.js. */
+  padding-top: 1px;
+  -webkit-box-sizing: content-box;
+  box-sizing: content-box;
   font-family: "Libre Baskerville", Georgia, serif;
   font-size: 40px;
   line-height: 1.58;
@@ -1239,6 +1244,7 @@ html, body {
   bottom: 0;
   height: 54px;
   display: table;
+  width: 94%; /* Older WebKit has no calc(). */
   width: calc(100% - 72px);
   font-size: 20px;
   color: #374151;

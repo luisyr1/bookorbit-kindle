@@ -82,7 +82,7 @@ func (s *Server) enrichCard(card BookCard, scope, filter string) EnrichedBook {
 		SeriesIndex: card.SeriesIndex,
 		HasCover:    card.HasCover,
 		AllFiles:    card.Files,
-		Description: card.Description,
+		Description: plainText(card.Description),
 	}
 	if eb.Title == "" {
 		eb.Title = fmt.Sprintf("Libro #%d", card.ID)
